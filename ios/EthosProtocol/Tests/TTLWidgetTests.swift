@@ -271,6 +271,20 @@ final class TTLWidgetTimelineTests: XCTestCase {
 
     private let provider = TTLTimelineProvider()
 
+    func test_refreshIntervalAtUrgencyBoundaries() {
+        let cases: [(ttl: UInt64, minutes: Int)] = [
+            (0, 2), (1_799, 2), (1_800, 5), (3_599, 5),
+            (3_600, 10), (21_599, 10), (21_600, 15)
+        ]
+        for (ttl, minutes) in cases {
+            XCTAssertEqual(
+                provider.computeNextUpdateInterval(ttlRemaining: ttl),
+                minutes,
+                "Unexpected refresh interval at TTL \(ttl)"
+            )
+        }
+    }
+
     func test_computeNextUpdateInterval_normal() {
         XCTAssertEqual(provider.computeNextUpdateInterval(ttlRemaining: 86_400), 15)
     }
