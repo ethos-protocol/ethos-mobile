@@ -82,6 +82,24 @@ class VerifySigningFingerprintTests(unittest.TestCase):
         self.assertEqual(result.returncode, 1)
         self.assertIn("all-zero placeholder", result.stderr)
 
+    def test_placeholder_pin_reports_both_scheduled_check_mismatches(self):
+        # #871 reported all three problems together. Keep diagnostics actionable
+        # even when the shared pin itself is still a placeholder.
+        self.write_all(pin=ZERO_FP, link_fp=REAL_FP, verifier_value=REAL_FP_B64)
+        result = self.run_script()
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("all-zero placeholder", result.stderr)
+        self.assertIn("assetlinks.json does not advertise", result.stderr)
+        self.assertIn("EXPECTED_CERT_SHA256 does not match", result.stderr)
+
+    def test_matching_fingerprint_for_another_package_is_insufficient(self):
+        self.links.write_text(assetlinks(REAL_FP, package="com.example.other"))
+        result = self.run_script()
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("assetlinks.json does not advertise", result.stderr)
+        self.assertIn("com.ethosprotocol", result.stderr)
+        self.assertNotIn("EXPECTED_CERT_SHA256 does not match", result.stderr)
+
     def test_assetlinks_with_different_fingerprint_fails(self):
         other = ":".join(f"{b:02X}" for b in range(1, 33))
         self.write_all(pin=REAL_FP, link_fp=other, verifier_value=REAL_FP_B64)
