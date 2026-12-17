@@ -406,6 +406,18 @@ final class SignOutClearsLocalStateTests: XCTestCase {
         XCTAssertNil(ICloudSyncService.shared.credentialID(for: "vault-to-forget"))
     }
 
+    func test_signOut_clearsDuplicateVaultEvents() async {
+        let logger = DuplicateVaultLogger.shared
+        logger.clearEvents()
+        defer { logger.clearEvents() }
+        logger.logDeduplication(count: 3)
+        XCTAssertEqual(logger.getEvents().map(\.count), [3])
+
+        await AuthStore().signOut()
+
+        XCTAssertTrue(logger.getEvents().isEmpty)
+    }
+
     func test_signOut_clearsPendingNotifications() async {
         NotificationService.shared.scheduleTTLWarning(vaultID: "vault-signout-\(UUID().uuidString)", ttlRemaining: 3_600)
 
