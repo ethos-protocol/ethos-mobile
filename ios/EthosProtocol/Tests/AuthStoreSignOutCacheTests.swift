@@ -5,6 +5,37 @@ import SwiftUI
 @MainActor
 final class AuthStoreSignOutCacheTests: XCTestCase {
 
+    func test_signOut_preventsNextUserFromResumingPendingVerification() async {
+        let auth = AuthStore()
+        auth.unregisterPushToken = { _ in }
+        auth.isAuthenticated = true
+        let sessions = PendingTwoFactorSessionStore.shared
+        let vaultIDs = [UUID().uuidString, UUID().uuidString]
+        defer { vaultIDs.forEach { sessions.clear(for: $0) } }
+
+        for id in vaultIDs {
+            sessions.save(.init(method: .sms, codeSent: true, createdAt: Date()), for: id)
+            XCTAssertNotNil(sessions.session(for: id))
+        }
+
+        await auth.signOut()
+        XCTAssertFalse(auth.isAuthenticated)
+        for id in vaultIDs {
+            XCTAssertNil(sessions.session(for: id))
+        }
+
+        auth.passkeyAuthenticate = {
+            AuthToken(token: "next-user", expiresAt: Date().addingTimeInterval(3600))
+        }
+        await auth.signIn()
+        XCTAssertTrue(auth.isAuthenticated)
+        let restored = PendingTwoFactorSessionStore()
+        for id in vaultIDs {
+            XCTAssertNil(restored.session(for: id))
+        }
+        await auth.signOut()
+    }
+
     func test_signOut_clearsOfflineCacheAndResetsAuthState() async {
         let cacheKey = "signout-audit-\(UUID().uuidString)"
         OfflineCache.shared.save(Data("cached-vault-payload".utf8), for: cacheKey)

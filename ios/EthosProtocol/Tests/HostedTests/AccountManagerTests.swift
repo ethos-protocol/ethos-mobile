@@ -117,6 +117,23 @@ final class AccountManagerTests: XCTestCase {
     // update) without needing a real network call, mirroring the case where the
     // server session was already invalidated by the time removal is requested.
 
+    func test_removeAccount_clearsPersistedPendingVerification() async throws {
+        let account = try XCTUnwrap(addAccount(token: UUID().uuidString, label: "Removal"))
+        defer { KeychainService.shared.deleteToken() }
+        // Exercise local removal without a server revocation request.
+        KeychainService.shared.deleteToken(accountId: account.id)
+        let sessions = PendingTwoFactorSessionStore.shared
+        let vaultID = UUID().uuidString
+        defer { sessions.clear(for: vaultID) }
+        sessions.save(.init(method: .email, codeSent: true, createdAt: Date()), for: vaultID)
+        XCTAssertNotNil(sessions.session(for: vaultID))
+
+        try await manager.removeAccount(account.id)
+
+        XCTAssertFalse(manager.accounts.contains { $0.id == account.id })
+        XCTAssertNil(PendingTwoFactorSessionStore().session(for: vaultID))
+    }
+
     func test_removeInactiveAccount_removesItFromRosterAndDeletesToken() async throws {
         // Add account A (will be active) and account B (will be inactive).
         guard let accountA = addAccount(token: "token-rm-a-\(UUID().uuidString)", label: "Active") else {

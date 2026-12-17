@@ -30,6 +30,13 @@ let package = Package(
             dependencies: ["EthosProtocol"],
             path: "Sources/Widget"
         ),
+        // Compile the linked service sources with test-local framework doubles.
+        // Keeping these in a separate module isolates them from other tests.
+        .testTarget(
+            name: "ServiceFailureTests",
+            dependencies: ["EthosProtocol"],
+            path: "ServiceFailureTests"
+        ),
         .testTarget(
             name: "EthosProtocolTests",
             dependencies: ["EthosProtocol", "TTLWidget"],
