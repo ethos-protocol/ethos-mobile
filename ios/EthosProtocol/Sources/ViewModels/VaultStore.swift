@@ -222,8 +222,12 @@ final class VaultStore: ObservableObject {
     /// Deposits `amount` stroops into the vault and reloads the vault list on success.
     func deposit(vault: Vault, amount: Int64) async {
         error = nil
+        // Generated once and reused for both this attempt and APIClient's one-time
+        // replay-recovery retry (see execute(_:) in APIClient), so a request that is
+        // retried or resubmitted can't move funds twice (#938).
+        let idempotencyKey = UUID().uuidString
         do {
-            _ = try await APIClient.shared.deposit(vaultID: vault.id, amount: amount)
+            _ = try await APIClient.shared.deposit(vaultID: vault.id, amount: amount, idempotencyKey: idempotencyKey)
             VaultActionLog.record(.deposit, for: vault.id) // #479
             if !Task.isCancelled { await load() }
         } catch {
@@ -235,8 +239,10 @@ final class VaultStore: ObservableObject {
     /// before invoking this) and reloads the vault list on success.
     func withdraw(vault: Vault, amount: Int64) async {
         error = nil
+        // See deposit(vault:amount:) above — same per-action idempotency key convention (#938).
+        let idempotencyKey = UUID().uuidString
         do {
-            _ = try await APIClient.shared.withdraw(vaultID: vault.id, amount: amount)
+            _ = try await APIClient.shared.withdraw(vaultID: vault.id, amount: amount, idempotencyKey: idempotencyKey)
             VaultActionLog.record(.withdraw, for: vault.id) // #479
             if !Task.isCancelled { await load() }
         } catch {

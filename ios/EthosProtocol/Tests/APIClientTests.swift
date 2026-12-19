@@ -783,6 +783,27 @@ final class APIClientReplayRecoveryTests: XCTestCase {
         }
         XCTAssertEqual(attempts.count, 1, "GET requests must not be retried on replay_detected")
     }
+
+    // MARK: #938 Idempotency key is stable across a replay_detected retry
+
+    func test_deposit_400ReplayDetected_retriesWithSameIdempotencyKey() async throws {
+        let depositURL = "https://api.ethos-protocol.app/v1/vaults/vault-1/deposit"
+        let vaultJSON = #"{"id": "vault-1", "owner": "GABC", "beneficiary": "GXYZ", "balance": 100000000, "check_in_interval": 2592000, "last_check_in": "2026-01-01T00:00:00Z", "ttl_remaining": 1000000, "status": "active"}"#
+        enqueue(depositURL, status: 400, body: replayBody())
+        enqueue(depositURL, status: 200, body: Data(vaultJSON.utf8))
+
+        _ = try await client.deposit(vaultID: "vault-1", amount: 100, idempotencyKey: "fixed-key-1")
+
+        let attempts = SequencedMockURLProtocol.capturedRequests.filter {
+            $0.url?.absoluteString == depositURL
+        }
+        XCTAssertEqual(attempts.count, 2, "Expected exactly one retry after replay_detected")
+        XCTAssertEqual(header(attempts[0], "X-Idempotency-Key"), "fixed-key-1")
+        XCTAssertEqual(header(attempts[1], "X-Idempotency-Key"), "fixed-key-1",
+                       "The retry must reuse the same idempotency key, not generate a new one")
+        // X-Nonce still changes per attempt, same as every other mutating request (#609).
+        XCTAssertNotEqual(header(attempts[0], "X-Nonce"), header(attempts[1], "X-Nonce"))
+    }
 }
 
 // MARK: - #604 listAllVaults Pagination Guard Tests

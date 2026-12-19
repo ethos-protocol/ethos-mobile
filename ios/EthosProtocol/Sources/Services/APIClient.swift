@@ -299,12 +299,12 @@ public final class APIClient {
         let _: EmptyBody = try await post(path: Self.path("/vaults", vaultID, "checkin"), body: EmptyBody(), idempotencyKey: idempotencyKey)
     }
 
-    func deposit(vaultID: String, amount: Int64) async throws -> Vault {
-        try await post(path: Self.path("/vaults", vaultID, "deposit"), body: ["amount": amount])
+    func deposit(vaultID: String, amount: Int64, idempotencyKey: String? = nil) async throws -> Vault {
+        try await post(path: Self.path("/vaults", vaultID, "deposit"), body: ["amount": amount], idempotencyKey: idempotencyKey)
     }
 
-    func withdraw(vaultID: String, amount: Int64) async throws -> Vault {
-        try await post(path: Self.path("/vaults", vaultID, "withdraw"), body: ["amount": amount])
+    func withdraw(vaultID: String, amount: Int64, idempotencyKey: String? = nil) async throws -> Vault {
+        try await post(path: Self.path("/vaults", vaultID, "withdraw"), body: ["amount": amount], idempotencyKey: idempotencyKey)
     }
 
     func updateBeneficiary(vaultID: String, newBeneficiary: String) async throws -> Vault {

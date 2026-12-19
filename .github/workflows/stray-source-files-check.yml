@@ -1,0 +1,40 @@
+name: Stray Source Files Check
+
+# Fails when a .kt or .swift file is committed outside a real source set
+# (android/app/src/**, ios/EthosProtocol/{Sources,Tests}/**, etc). Scratch
+# "fix" and test files dumped at the repo root never compile and silently
+# never run — see #939.
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  stray-source-files:
+    name: Reject .kt/.swift files outside a source set
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - name: Find .kt/.swift files outside known source sets
+        run: |
+          stray=$(git ls-files '*.kt' '*.swift' \
+            | grep -vE '^android/app/src/' \
+            | grep -vE '^ios/EthosProtocol/(Sources|Tests)/' \
+            | grep -vE '^ios/EthosProtocol/Package\.swift$' \
+            || true)
+          if [ -n "$stray" ]; then
+            echo "::error::Found .kt/.swift files outside a real source set:"
+            echo "$stray"
+            echo "::error::Move real code into android/app/src/... or ios/EthosProtocol/{Sources,Tests}/..., or delete scratch files before merging."
+            exit 1
+          fi

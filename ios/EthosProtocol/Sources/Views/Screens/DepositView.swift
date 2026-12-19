@@ -39,7 +39,7 @@ struct DepositView: View {
     }
 
     private func deposit() {
-        guard let amount = amountStroops else { return }
+        guard !isDepositing, let amount = amountStroops else { return }
         isDepositing = true; error = nil
         Task {
             await vaultStore.deposit(vault: vault, amount: amount)

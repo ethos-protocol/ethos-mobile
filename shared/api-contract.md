@@ -43,6 +43,27 @@ The server must:
 2. Check the nonce has not been seen before (e.g., store in Redis with TTL = token validity + 300 s).
 3. Reject (HTTP 400 or 409) if either check fails, with a JSON body `{"error": "replay_detected"}`.
 
+## Idempotency Key (#938)
+
+`POST /vaults/{id}/deposit` and `POST /vaults/{id}/withdraw` move funds, so a client that
+retries or resubmits one of these requests must not cause the action to happen twice.
+
+### Header
+
+| Header | Format | Description |
+|--------|--------|-------------|
+| `X-Idempotency-Key` | Client-generated UUID (36-char string) | Identifies one logical deposit or withdraw attempt. The server must recognize a repeated key for the same vault/endpoint and return the original result instead of moving funds again. |
+
+### Rules
+- Generated once per user action (one tap of Deposit/Withdraw), **not** once per HTTP attempt.
+- The **same** key is sent on the initial request and on APIClient's one-time
+  `replay_detected` recovery retry (see §Anti-Replay Protection) — only `X-Nonce` and
+  `X-Timestamp` are regenerated for that retry, `X-Idempotency-Key` is not.
+- Both clients generate the key the same way `checkIn`/`createVault` already do: `UUID()` on
+  iOS, `java.util.UUID.randomUUID()` on Android.
+- The key is optional on the wire (`X-Idempotency-Key` may be absent for endpoints that don't
+  move funds) but required for `deposit` and `withdraw` specifically.
+
 ## Endpoints
 
 ### Auth

@@ -213,10 +213,10 @@ class ApiClient(
         post("/vaults", req, idempotencyKey = idempotencyKey)
     suspend fun checkIn(vaultId: String, idempotencyKey: String? = null): ApiResult<Unit> =
         post("/vaults/${vaultPathSegment(vaultId)}/checkin", Unit, idempotencyKey = idempotencyKey)
-    suspend fun deposit(vaultId: String, amount: Long): ApiResult<Vault> =
-        post("/vaults/${vaultPathSegment(vaultId)}/deposit", mapOf("amount" to amount))
-    suspend fun withdraw(vaultId: String, amount: Long): ApiResult<Vault> =
-        post("/vaults/${vaultPathSegment(vaultId)}/withdraw", mapOf("amount" to amount))
+    suspend fun deposit(vaultId: String, amount: Long, idempotencyKey: String? = null): ApiResult<Vault> =
+        post("/vaults/${vaultPathSegment(vaultId)}/deposit", mapOf("amount" to amount), idempotencyKey = idempotencyKey)
+    suspend fun withdraw(vaultId: String, amount: Long, idempotencyKey: String? = null): ApiResult<Vault> =
+        post("/vaults/${vaultPathSegment(vaultId)}/withdraw", mapOf("amount" to amount), idempotencyKey = idempotencyKey)
 
     // Beneficiary
     // token: the acceptance token parsed from the /accept deep-link URL
