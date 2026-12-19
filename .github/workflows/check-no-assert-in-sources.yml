@@ -1,0 +1,26 @@
+name: No assert() in Sources
+
+on:
+  push:
+    paths:
+      - 'ios/EthosProtocol/Sources/**'
+  pull_request:
+    paths:
+      - 'ios/EthosProtocol/Sources/**'
+
+jobs:
+  check-no-assert:
+    name: Fail if assert() appears in Sources/
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check for assert( calls in Sources/
+        # assert() is only appropriate in test code.  Production source files
+        # under ios/EthosProtocol/Sources/ must not use it; XCTAssert* belongs
+        # in the Tests/ target.  This step fails (exit 1) if any match is found.
+        run: |
+          if grep -rn "assert(" ios/EthosProtocol/Sources/; then
+            echo "ERROR: assert() found in Sources/ — move assertions to XCTest or use precondition()/fatalError()."
+            exit 1
+          fi

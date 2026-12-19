@@ -90,12 +90,12 @@ val hasReleaseSigningConfig = !releaseKeystorePath.isNullOrBlank() &&
 
 android {
     namespace = "com.ethosprotocol"
-    compileSdk = 35
+    compileSdk = 36
 
     defaultConfig {
         applicationId = "com.ethosprotocol"
         minSdk = 28
-        targetSdk = 35
+        targetSdk = 36
         versionCode = playVersionCode ?: 1
         versionName = "1.0.0"
         // Enable multidex to support large dependency trees that exceed the 64K method

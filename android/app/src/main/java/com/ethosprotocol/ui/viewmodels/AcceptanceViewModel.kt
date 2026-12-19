@@ -65,6 +65,9 @@ class AcceptanceViewModel @Inject constructor(
 
     // token: parsed from the /accept deep-link URL (required by the server).
     fun accept(vaultId: String, token: String) = viewModelScope.launch {
+        // Guard against re-entrant calls: if an acceptance request is already in-flight,
+        // ignore subsequent taps until the first completes (success or error). (#959)
+        if (_state.value.isLoading) return@launch
         _state.update { it.copy(isLoading = true, error = null) }
         when (val result = apiClient.acceptBeneficiary(vaultId, token)) {
             is ApiResult.Success -> _state.update { it.copy(isLoading = false, isAccepted = true) }

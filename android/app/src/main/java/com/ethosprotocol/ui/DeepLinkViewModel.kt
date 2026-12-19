@@ -39,11 +39,23 @@ class DeepLinkViewModel @Inject constructor(
 
     companion object {
         internal const val KEY_BENEFICIARY_VAULT_ID = "pending_beneficiary_vault_id"
-        internal const val KEY_BENEFICIARY_TOKEN    = "pending_beneficiary_token"
+        // KEY_BENEFICIARY_TOKEN is intentionally NOT stored in SavedStateHandle:
+        // the acceptance token is a short-lived credential that must not survive
+        // process death / serialisation to disk.  It is kept in memory only and
+        // re-parsed from the incoming intent on process restart. (#960)
         internal const val KEY_DEEP_LINK_VAULT_ID   = "pending_deep_link_vault_id"
         internal const val KEY_DEEP_LINK_ACTION     = "pending_deep_link_action"
         internal const val KEY_DEEP_LINK_SOURCE     = "pending_deep_link_source"
     }
+
+    // -------------------------------------------------------------------------
+    // In-memory-only state (must NOT be persisted to SavedStateHandle)
+    // -------------------------------------------------------------------------
+
+    /** Acceptance token parsed from the /accept deep-link URI.  Kept in memory
+     *  only — never written to SavedStateHandle — so it is never serialised to
+     *  disk or the system-managed saved-state bundle. (#960) */
+    private var _pendingBeneficiaryToken: String? = null
 
     // -------------------------------------------------------------------------
     // Exposed state as StateFlow (collected by Compose via collectAsStateWithLifecycle)
@@ -58,14 +70,15 @@ class DeepLinkViewModel @Inject constructor(
             private val delegate = run {
                 val vaultIdFlow: StateFlow<String?> =
                     savedStateHandle.getStateFlow(KEY_BENEFICIARY_VAULT_ID, null)
-                val tokenFlow: StateFlow<String?> =
-                    savedStateHandle.getStateFlow(KEY_BENEFICIARY_TOKEN, null)
+                // The token is NOT read from SavedStateHandle — it lives only in
+                // _pendingBeneficiaryToken (in-memory).  We still observe vaultIdFlow
+                // so the derived value updates reactively when the vault ID changes.
                 object : StateFlow<Pair<String, String>?> {
                     override val replayCache get() = listOf(value)
                     override val value: Pair<String, String>?
                         get() {
                             val id = vaultIdFlow.value ?: return null
-                            val token = tokenFlow.value ?: return null
+                            val token = _pendingBeneficiaryToken ?: return null
                             return id to token
                         }
 
@@ -126,8 +139,11 @@ class DeepLinkViewModel @Inject constructor(
 
     /** Called from [MainActivity.handleIncomingIntent] when a beneficiary-accept URI arrives. */
     fun setPendingBeneficiaryAccept(accept: Pair<String, String>?) {
+        // Vault ID is safe to persist across process death — it is not a credential.
         savedStateHandle[KEY_BENEFICIARY_VAULT_ID] = accept?.first
-        savedStateHandle[KEY_BENEFICIARY_TOKEN] = accept?.second
+        // Token is kept in memory only: it is a short-lived credential and must not
+        // be serialised to the system-managed saved-state bundle. (#960)
+        _pendingBeneficiaryToken = accept?.second
     }
 
     /** Called from [MainActivity.handleIncomingIntent] when an ethosprotocol:// URI arrives. */

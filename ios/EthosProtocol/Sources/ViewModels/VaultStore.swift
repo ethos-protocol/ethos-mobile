@@ -387,30 +387,4 @@ final class VaultStore: ObservableObject {
     }
 }
 
-// MARK: - #606 Stale poll/push reconciliation
 
-#if DEBUG
-/// Exercises the out-of-order race from #606: a `GET /vaults` poll started before a
-/// `vault_updated` push, completing after it, must not overwrite the newer pushed state.
-enum VaultStoreVersionRaceTests {
-    @MainActor
-    static func run() {
-        let store = VaultStore()
-        let stale = Vault.fixture(id: "v1", version: 1, balance: 100)
-        let fresh = Vault.fixture(id: "v1", version: 2, balance: 200)
-
-        // Push arrives first with the newer version.
-        store.applyUpdate(fresh)
-        assert(store.vaults.first?.balance == 200, "push should apply")
-
-        // Stale poll response completes afterwards — must be ignored.
-        store.applyUpdate(stale)
-        assert(store.vaults.first?.balance == 200, "stale push must not overwrite newer state")
-
-        // A newer push still applies.
-        let newer = Vault.fixture(id: "v1", version: 3, balance: 300)
-        store.applyUpdate(newer)
-        assert(store.vaults.first?.balance == 300, "newer push should apply")
-    }
-}
-#endif

@@ -40,9 +40,16 @@ class DeepLinkViewModelTest {
 
         vm1.setPendingBeneficiaryAccept("vault-abc" to "token-abc")
 
-        // Simulate recreation: new ViewModel instance, same handle.
+        // After #960: the vault ID survives recreation (it is safe to persist),
+        // but the token does NOT — it is kept in memory only and is not written to
+        // SavedStateHandle.  A new ViewModel instance backed by the same handle will
+        // see the vault ID but no token, so the pair is nil.
         val vm2 = viewModel(handle)
-        assertEquals("vault-abc" to "token-abc", vm2.pendingBeneficiaryAccept.value)
+        // vault ID key survives; token does not → pair is null on new instance
+        assertNull(vm2.pendingBeneficiaryAccept.value)
+        // The vault ID itself is still in the handle so the UI can re-request the
+        // intent; verify it was stored.
+        assertEquals("vault-abc", handle[DeepLinkViewModel.KEY_BENEFICIARY_VAULT_ID])
     }
 
     @Test
@@ -150,16 +157,22 @@ class DeepLinkViewModelTest {
 
     @Test
     fun pendingBeneficiaryAccept_restoredFromParcelledState() {
-        // Simulate a process-death restore where the OS parcels the SavedStateHandle
-        // entries and restores them before the ViewModel is constructed.
+        // After #960: the token is kept in memory only and is never written to the
+        // system-managed saved-state bundle.  A process-death restore that re-populates
+        // SavedStateHandle will carry the vault ID but NOT the token.  The ViewModel must
+        // therefore return null (not a half-pair) when the vault ID is present but the
+        // in-memory token is absent.
         val restoredHandle = SavedStateHandle(
             mapOf(
-                DeepLinkViewModel.KEY_BENEFICIARY_VAULT_ID to "vault-restored",
-                DeepLinkViewModel.KEY_BENEFICIARY_TOKEN to "token-restored"
+                DeepLinkViewModel.KEY_BENEFICIARY_VAULT_ID to "vault-restored"
+                // token is intentionally absent — it was never serialised
             )
         )
         val vm = viewModel(restoredHandle)
-        assertEquals("vault-restored" to "token-restored", vm.pendingBeneficiaryAccept.value)
+        // pair is null because the token is missing from the in-memory store
+        assertNull(vm.pendingBeneficiaryAccept.value)
+        // vault ID is still accessible for re-requesting via the incoming intent
+        assertEquals("vault-restored", restoredHandle[DeepLinkViewModel.KEY_BENEFICIARY_VAULT_ID])
     }
 
     @Test

@@ -1496,6 +1496,53 @@ final class VaultStoreTests: XCTestCase {
     }
 }
 
+// MARK: - #606 Stale-poll / push version-ordering tests
+
+/// Verifies that `VaultStore.applyUpdate(_:)` uses the per-vault `version` field to
+/// reject out-of-order updates — a fresh push that arrived before a slow poll completed
+/// must not be overwritten by the stale poll response.
+@MainActor
+final class VaultStoreVersionRaceTests: XCTestCase {
+
+    // Helper: build a vault with an explicit monotonic `version`.
+    private func makeVault(id: String, version: UInt64, balance: Int64) -> Vault {
+        Vault(id: id, owner: "GABC", beneficiary: "GXYZ", balance: balance,
+              checkInInterval: 2_592_000, lastCheckIn: Date(), ttlRemaining: 100_000,
+              status: .active, version: version)
+    }
+
+    /// A higher-version push must be accepted and visible in the store.
+    func test_fresherPush_isApplied() {
+        let store = VaultStore()
+        let fresh = makeVault(id: "v1", version: 2, balance: 200)
+        store.applyUpdate(fresh)
+        XCTAssertEqual(store.vaults.first?.balance, 200, "push with higher version should apply")
+    }
+
+    /// A lower-version push arriving after a newer one must be silently dropped.
+    func test_stalePush_doesNotOverwriteNewerState() {
+        let store = VaultStore()
+        let fresh = makeVault(id: "v1", version: 2, balance: 200)
+        let stale = makeVault(id: "v1", version: 1, balance: 100)
+        store.applyUpdate(fresh)
+        store.applyUpdate(stale)
+        XCTAssertEqual(store.vaults.first?.balance, 200,
+                       "stale push (version 1) must not overwrite newer state (version 2)")
+    }
+
+    /// After a stale push is dropped, an even-newer push must still be accepted.
+    func test_newerPushAfterStaleAttempt_isApplied() {
+        let store = VaultStore()
+        let fresh  = makeVault(id: "v1", version: 2, balance: 200)
+        let stale  = makeVault(id: "v1", version: 1, balance: 100)
+        let newer  = makeVault(id: "v1", version: 3, balance: 300)
+        store.applyUpdate(fresh)
+        store.applyUpdate(stale)
+        store.applyUpdate(newer)
+        XCTAssertEqual(store.vaults.first?.balance, 300, "newer push (version 3) should apply")
+    }
+}
+
 // MARK: - #24 Sign-Out Push Token Unregistration Tests
 
 @MainActor

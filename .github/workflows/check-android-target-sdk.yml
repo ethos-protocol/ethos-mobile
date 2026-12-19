@@ -1,0 +1,33 @@
+name: Android targetSdk minimum check
+
+on:
+  push:
+    paths:
+      - 'android/app/build.gradle.kts'
+  pull_request:
+    paths:
+      - 'android/app/build.gradle.kts'
+
+jobs:
+  check-target-sdk:
+    name: Fail if targetSdk is below 35
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Verify targetSdk >= 35
+        # Google Play requires targetSdk >= 35 for new submissions (August 2024 deadline).
+        # This step extracts the numeric value of targetSdk from build.gradle.kts and
+        # fails the build if it is below 35.
+        run: |
+          SDK=$(grep -oP 'targetSdk\s*=\s*\K[0-9]+' android/app/build.gradle.kts | head -1)
+          echo "Detected targetSdk: $SDK"
+          if [ -z "$SDK" ]; then
+            echo "ERROR: Could not detect targetSdk in android/app/build.gradle.kts."
+            exit 1
+          fi
+          if [ "$SDK" -lt 35 ]; then
+            echo "ERROR: targetSdk=$SDK is below the Google Play minimum of 35."
+            exit 1
+          fi
+          echo "OK: targetSdk=$SDK meets the minimum requirement."

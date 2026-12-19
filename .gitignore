@@ -57,4 +57,14 @@ GoogleService-Info.plist
 *.mobileprovision
 .env
 .env.*
+.env.local
 secrets.properties
+
+# ── Node / JS ─────────────────────────────────────────────────────────────────
+node_modules/
+
+# ── Logs ──────────────────────────────────────────────────────────────────────
+*.log
+
+# ── Jest / snapshot tests ─────────────────────────────────────────────────────
+*.snap
