@@ -133,6 +133,15 @@ final class AuthStore: ObservableObject {
         // Ties into #10: a subsequent user signing in on the same device must never be served
         // the previous user's cached vault data while offline.
         OfflineCache.shared.clearAll()
+        // #944: these five stores are global to the device under hardcoded keys, not scoped
+        // per account — clear them all so the previous account's vault tags, action
+        // history, merge decisions, dedup log, and notification history never leak to
+        // whichever account signs in next on this device.
+        VaultTagStore.clearAll()
+        VaultActionLog.clearAll()
+        VaultMergeStore.clearAll()
+        DuplicateVaultLogger.shared.clearEvents()
+        NotificationDeliveryLog.shared.clear()
         isAuthenticated = false
         isLocked = false
         backgroundedAt = nil

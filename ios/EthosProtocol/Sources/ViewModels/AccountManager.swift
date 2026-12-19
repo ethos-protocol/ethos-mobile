@@ -5,16 +5,20 @@ import Foundation
 /// Scope: this manages a roster of saved auth sessions and switches which
 /// one's token is "active" (the single fixed Keychain slot AuthStore,
 /// APIClient, background refresh, and the TTL widget all already read from).
-/// Switching accounts therefore does NOT yet isolate per-account app data —
-/// the vault list cache, tags (VaultTagStore), action history
-/// (VaultActionLog), and notification preferences are still global to the
-/// device, not scoped per account. A user switching accounts sees a fresh
-/// vault list fetched from the server for the new session, but locally-only
-/// data like tags and action history from the previous account would still
-/// show through if it happens to apply to the same vault IDs. Full
-/// per-account data isolation across those stores is follow-up work; this
-/// phase covers "support multiple authenticated sessions, switch between
-/// them, and don't lose a session's auth state when switching away."
+/// Switching accounts therefore does NOT isolate per-account app data by
+/// *keying* it per account — the vault list cache, tags (VaultTagStore),
+/// action history (VaultActionLog), vault merge decisions (VaultMergeStore),
+/// dedup log (DuplicateVaultLogger), and notification history
+/// (NotificationDeliveryLog) all still use global, device-wide UserDefaults
+/// keys, not an account-scoped key. (#944): rather than rekey five separate
+/// legacy stores per account, isolation is achieved by clearing all of them
+/// outright on every real account change (`switchTo`), account removal
+/// (`removeAccount`), and sign-out (`AuthStore.signOut()`) — see
+/// `docs/security-guidelines.md` for why clearing was chosen over rekeying.
+/// A user switching accounts therefore sees a fresh vault list fetched from
+/// the server for the new session, with no locally-only data (tags, history,
+/// merges, logs) carried over from the previous account, even for a vault ID
+/// both accounts happen to share.
 struct Account: Codable, Identifiable, Equatable {
     let id: String
     var label: String
@@ -78,8 +82,19 @@ final class AccountManager: ObservableObject {
         // #783: OfflineCache is keyed by URL only, not by account. Without this, a cached
         // `/vaults` response from the previous account would be served if the new account
         // is offline. Clear it whenever the active account actually changes.
+        //
+        // #944: VaultTagStore, VaultActionLog, VaultMergeStore, DuplicateVaultLogger, and
+        // NotificationDeliveryLog are all keyed globally (by vault ID, not account ID), so
+        // the outgoing account's tags/history/merge decisions would otherwise still be
+        // readable by the incoming account for any vault ID they happen to share. Clear
+        // all five on every actual account change, same trigger as OfflineCache above.
         if activeAccountId != accountId {
             OfflineCache.shared.clearAll()
+            VaultTagStore.clearAll()
+            VaultActionLog.clearAll()
+            VaultMergeStore.clearAll()
+            DuplicateVaultLogger.shared.clearEvents()
+            NotificationDeliveryLog.shared.clear()
         }
 
         KeychainService.shared.saveToken(targetToken, expiresAt: targetExpiry)
@@ -109,6 +124,16 @@ final class AccountManager: ObservableObject {
         if activeAccountId == accountId {
             activeAccountId = nil
             UserDefaults.standard.removeObject(forKey: Self.activeAccountDefaultsKey)
+            // #944: the removed account was the active one, so its locally-stored vault
+            // tags/history/merge decisions/dedup log/notification history are now orphaned
+            // on-device — clear them rather than leaving them for whichever account signs
+            // in next.
+            OfflineCache.shared.clearAll()
+            VaultTagStore.clearAll()
+            VaultActionLog.clearAll()
+            VaultMergeStore.clearAll()
+            DuplicateVaultLogger.shared.clearEvents()
+            NotificationDeliveryLog.shared.clear()
         }
     }
 

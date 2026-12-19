@@ -9,11 +9,26 @@ import CoreImage.CIFilterBuiltins
 struct VaultQRCodeView: View {
     let vault: Vault
 
-    private var invitationURL: URL {
-        URL(string: "https://ethos-protocol.app/vaults/\(vault.id)/invite")!
+    /// Builds the invite URL with `URLComponents`, percent-encoding `vault.id` as a
+    /// single path segment (reusing `APIClient.percentEncodePathSegment`, the same
+    /// encoding #598 already applies to request paths) so an ID containing `/`, `?`,
+    /// `#`, or `%` can never be misinterpreted as extra path/query structure. Returns
+    /// `nil` instead of force-unwrapping if the resulting string is somehow not a
+    /// valid URL (#945), so the view can show an error state rather than crash.
+    static func invitationURL(forVaultId vaultId: String) -> URL? {
+        var components = URLComponents()
+        components.scheme = "https"
+        components.host = "ethos-protocol.app"
+        components.percentEncodedPath = "/vaults/" + APIClient.percentEncodePathSegment(vaultId) + "/invite"
+        return components.url
+    }
+
+    private var invitationURL: URL? {
+        Self.invitationURL(forVaultId: vault.id)
     }
 
     private var qrImage: UIImage? {
+        guard let invitationURL else { return nil }
         let context = CIContext()
         let filter = CIFilter.qrCodeGenerator()
         filter.message = Data(invitationURL.absoluteString.utf8)
@@ -46,10 +61,12 @@ struct VaultQRCodeView: View {
 
             CopyableIDView(fullID: vault.id, displayLength: 16)
 
-            ShareLink(item: invitationURL) {
-                Label("Share Link", systemImage: "square.and.arrow.up")
+            if let invitationURL {
+                ShareLink(item: invitationURL) {
+                    Label("Share Link", systemImage: "square.and.arrow.up")
+                }
+                .buttonStyle(.bordered)
             }
-            .buttonStyle(.bordered)
 
             Spacer()
         }

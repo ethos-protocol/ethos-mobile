@@ -223,6 +223,33 @@ can read while it is set. It is also a place secrets have historically escaped f
   genuinely needs elsewhere.
 - **SHOULD** clear the clipboard on sign-out for anything that was copied.
 
+### 2.6 Account-scoped local storage
+
+A device can hold more than one authenticated account (`AccountManager`), and the
+app supports switching between them without reauthenticating. Several iOS stores —
+`VaultTagStore`, `VaultActionLog`, `VaultMergeStore`, `DuplicateVaultLogger`,
+`NotificationDeliveryLog` — persist vault-specific data in `UserDefaults.standard`
+under a single, hardcoded key (e.g. `com.ethosprotocol.vault_tags`), with no
+account identifier in the key or the stored value (#944).
+
+- **MUST** clear every such store on sign-out (`AuthStore.signOut()`) and on every
+  actual account change (`AccountManager.switchTo()`, `removeAccount()` when the
+  removed account was active). This was chosen over rekeying each store per
+  account because: these are five independently-evolved, legacy, global-keyed
+  stores with no existing per-account indexing convention to extend; the data they
+  hold (tags, action history, merge/hide decisions, a dedup log, a notification
+  log) is locally-generated and disposable — unlike `OfflineCache`'s server
+  responses, nothing is lost that a fresh session can't regenerate or that the
+  user would expect to persist across an account switch; and clearing keeps the
+  fix contained to the two real triggers (sign-out, account change) instead of
+  threading an account ID through five unrelated call-site surfaces.
+- **MUST** perform this clear for every new per-device, globally-keyed local store
+  added in the future, or key it by account ID from the start — do not add a sixth
+  global-keyed store without addressing this.
+- **NEVER** assume a vault ID is account-unique. The same vault ID can appear
+  under more than one locally-saved account's session, so "cleared on account
+  change" (not "keyed by vault ID alone") is the actual isolation boundary.
+
 ---
 
 ## 3. Authentication best practices

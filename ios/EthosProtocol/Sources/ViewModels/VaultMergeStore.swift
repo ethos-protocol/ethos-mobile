@@ -59,4 +59,11 @@ struct VaultMergeStore {
     static func mergedVaultIds(keptBy keeperVaultId: String) -> [String] {
         allMerges.filter { $0.keeperVaultId == keeperVaultId }.map(\.mergedVaultId)
     }
+
+    /// Removes every merge decision (#944: this store is global to the device, not scoped
+    /// per account, so it must be wiped on sign-out/account removal to avoid leaking the
+    /// previous account's merge/hide decisions to the next account).
+    static func clearAll() {
+        UserDefaults.standard.removeObject(forKey: userDefaultsKey)
+    }
 }

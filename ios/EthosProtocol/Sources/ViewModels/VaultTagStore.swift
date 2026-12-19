@@ -60,4 +60,11 @@ struct VaultTagStore {
         all.removeValue(forKey: vaultId)
         allTags = all
     }
+
+    /// Removes every tag assignment for every vault (#944: this store is global to the
+    /// device, not scoped per account, so it must be wiped on sign-out/account removal to
+    /// avoid leaking the previous account's vault tags to the next account on this device).
+    static func clearAll() {
+        UserDefaults.standard.removeObject(forKey: userDefaultsKey)
+    }
 }

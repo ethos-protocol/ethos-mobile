@@ -65,6 +65,21 @@ jobs:
           xcodebuild -version
           swift --version
 
+      # #950: .swiftlint.yml is committed at the repo root but nothing ran it,
+      # so its rules (including force_unwrapping, #837) had no effect on PRs.
+      # --strict promotes every warning (including force_unwrapping) to a
+      # failure. This has not yet been run against the current codebase in
+      # this environment — see the PR description for the real finding count
+      # before treating this as a required check (#950's own task list asks
+      # to "fix or baseline the existing findings before enabling it as a
+      # required check," which needs a real swiftlint run to know what those
+      # findings are).
+      - name: Run SwiftLint
+        working-directory: ${{ github.workspace }}
+        run: |
+          brew install swiftlint
+          swiftlint lint --strict
+
       - name: Resolve package dependencies
         run: xcodebuild -resolvePackageDependencies
 
