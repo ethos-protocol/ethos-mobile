@@ -12,7 +12,7 @@ import Combine
 ///   3. Call `handleBackground()` when `scenePhase == .background`.
 ///   4. Call `handleForeground()` when `scenePhase == .active`.
 ///   5. Call `unlock()` after the user re-authenticates (biometric / passcode).
-final class SessionLockService: ObservableObject {
+@MainActor final class SessionLockService: ObservableObject {
 
     /// How long (in seconds) of inactivity before the session is locked.
     /// Default is 5 minutes (300 s). Change before the first `handleForeground()`
@@ -29,7 +29,7 @@ final class SessionLockService: ObservableObject {
     private var lastActivityTime: TimeInterval
 
     /// The monotonic clock used for every inactivity measurement.
-    static var monotonicNow: TimeInterval { ProcessInfo.processInfo.systemUptime }
+    nonisolated static var monotonicNow: TimeInterval { ProcessInfo.processInfo.systemUptime }
 
     // MARK: - Initializers
 

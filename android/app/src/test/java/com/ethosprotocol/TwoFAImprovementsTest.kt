@@ -2,6 +2,7 @@ package com.ethosprotocol
 
 import com.ethosprotocol.api.ApiClient
 import com.ethosprotocol.api.ApiResult
+import com.ethosprotocol.api.TokenProvider
 import com.ethosprotocol.models.BackupCodesResponse
 import com.ethosprotocol.models.BackupCodesStatus
 import com.ethosprotocol.models.Enable2FAResponse
@@ -13,7 +14,10 @@ import com.ethosprotocol.models.Verify2FAResponse
 import com.ethosprotocol.ui.TwoFactorViewModel
 import io.mockk.coEvery
 import io.mockk.coVerify
+import io.mockk.every
 import io.mockk.mockk
+import io.mockk.just
+import io.mockk.Runs
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
@@ -42,12 +46,15 @@ class TwoFAImprovementsTest {
 
     private val testDispatcher = UnconfinedTestDispatcher()
     private val apiClient: ApiClient = mockk()
+    private val tokenProvider: TokenProvider = mockk()
     private lateinit var vm: TwoFactorViewModel
 
     @Before
     fun setup() {
         Dispatchers.setMain(testDispatcher)
-        vm = TwoFactorViewModel(apiClient)
+        // Default: saveTrustToken is a no-op unless overridden per test.
+        every { tokenProvider.saveTrustToken(any(), any(), any()) } just Runs
+        vm = TwoFactorViewModel(apiClient, tokenProvider = tokenProvider)
     }
 
     @After
@@ -162,6 +169,33 @@ class TwoFAImprovementsTest {
         vm.verify2FA("v1", "123456", trustDevice = false)
 
         assertNull(vm.state.value.deviceTrustToken)
+    }
+
+    @Test
+    fun `verify2FA with trustDevice persists token via tokenProvider`() = runTest {
+        // #956: After a successful verify2FA with trustDevice=true, TwoFactorViewModel
+        // must call tokenProvider.saveTrustToken so the token is durable across process death.
+        val response = Verify2FAResponse(
+            deviceTrustToken = "trust_tok",
+            expiresAt = "2026-09-25T22:00:00Z"
+        )
+        coEvery { apiClient.verify2FA("vault1", Verify2FARequest("123456", trustDevice = true)) } returns
+            ApiResult.Success(response)
+
+        vm.verify2FA("vault1", "123456", trustDevice = true)
+
+        coVerify { tokenProvider.saveTrustToken("vault1", "trust_tok", "2026-09-25T22:00:00Z") }    }
+
+    @Test
+    fun `verify2FA without trustDevice does not persist token via tokenProvider`() = runTest {
+        val response = Verify2FAResponse(deviceTrustToken = null, expiresAt = null)
+        coEvery { apiClient.verify2FA("vault1", Verify2FARequest("123456", trustDevice = false)) } returns
+            ApiResult.Success(response)
+
+        vm.verify2FA("vault1", "123456", trustDevice = false)
+
+        // saveTrustToken must NOT be called when trust_device is false.
+        coVerify(exactly = 0) { tokenProvider.saveTrustToken(any(), any(), any()) }
     }
 
     @Test

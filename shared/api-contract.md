@@ -98,6 +98,81 @@ the value returned by `X-Next-Cursor` back as the `cursor` query param.
 | POST | `/notifications/register` | Register push token |
 | DELETE | `/notifications/register` | Unregister push token |
 
+### Two-Factor Authentication (2FA) (#226–#227)
+
+| Method | Path | Description |
+|--------|------|-------------|
+| GET | `/vaults/{id}/2fa/status` | Get 2FA status for a vault |
+| POST | `/vaults/{id}/2fa/enable` | Enable 2FA (see Enable2FARequest) |
+| POST | `/vaults/{id}/2fa/verify` | Verify OTP; optionally request device trust (see Verify2FARequest / Verify2FAResponse) |
+| POST | `/vaults/{id}/2fa/disable` | Disable 2FA (requires biometric gate on client) |
+| POST | `/vaults/{id}/2fa/challenge` | Re-challenge for a session-locked vault |
+| POST | `/vaults/{id}/2fa/switch` | Switch 2FA method without disabling first (#225) |
+| POST | `/vaults/{id}/2fa/trust-device` | Request a device trust token explicitly (#226) |
+| POST | `/vaults/{id}/2fa/backup-codes/generate` | Generate 8 one-time backup codes (#224) |
+| GET | `/vaults/{id}/2fa/backup-codes/status` | Check whether backup codes have been generated and how many remain |
+| POST | `/vaults/{id}/2fa/session/clear` | Clear a 2FA session for a vault |
+
+#### Trusted Device (#226)
+
+When a user verifies their OTP with `trust_device: true`, the server issues a **device trust
+token** that the client stores securely (iOS: Keychain; Android: EncryptedSharedPreferences).
+On subsequent 2FA-gated requests for the same vault, the client includes the token as an
+`X-Device-Trust-Token` header; the server skips the interactive 2FA challenge if the token
+is valid.
+
+**Request flag (`Verify2FARequest`):**
+```json
+{ "otp": "string", "trust_device": false }
+```
+- `trust_device` defaults to `false` (opt-in). When `true`, the server includes a trust token
+  in the response.
+
+**Response (`Verify2FAResponse`):**
+```json
+{ "device_trust_token": "string | null", "expires_at": "ISO8601 | null" }
+```
+- `device_trust_token` is `null` when `trust_device` was `false` or the server declined to
+  issue a token.
+- `expires_at` is `null` when no token was issued; otherwise an ISO8601 timestamp marking
+  token expiry (30 days from issuance).
+
+**Explicit trust-device request (`TrustDeviceRequest` / `TrustDeviceResponse`):**
+```json
+// Request:
+{ "trust_device": true }
+
+// Response:
+{ "device_trust_token": "string", "expires_at": "ISO8601" }
+```
+
+**Token lifecycle:**
+- Tokens are valid for **30 days**.
+- Clients must check expiry before sending: if `now >= expires_at`, delete the token locally
+  and do not attach the header (the server will issue a fresh 2FA challenge instead).
+- The server returns `401` when it rejects a trust token (e.g. the token was revoked or has
+  expired server-side). Clients must delete the stored token on `401` and not resend it.
+
+**Per-vault scope:**
+- A trust token is scoped to a single vault. It must only be sent on requests whose path
+  contains the vault it was issued for (e.g. `/vaults/{id}/...`). Sending a token for vault A
+  on a request targeting vault B is an error.
+- iOS: `KeychainService.saveTrustToken(_:vaultID:expiresAt:)` / `loadTrustToken(vaultID:)` /
+  `deleteTrustToken(vaultID:)` / `deleteAllTrustTokens()`.
+- Android: `TokenProvider.saveTrustToken(vaultId, token, expiresAtIso)` /
+  `loadTrustToken(vaultId)` / `deleteTrustToken(vaultId)` / `clearAllTrustTokens()`.
+
+**Sign-out:**
+All stored trust tokens must be deleted on sign-out so a subsequent user on the same device
+does not inherit trusted-device bypasses from the previous account.
+(`AuthStore.signOut()` on iOS, `AuthViewModel.signOut()` on Android.)
+
+## Conditional Request Headers
+
+| Header | When sent | Description |
+|--------|-----------|-------------|
+| `X-Device-Trust-Token` | On 2FA-gated vault requests when a valid stored trust token exists for the vault | Opaque token issued by the server after a successful `verify2FA` with `trust_device: true`. Scoped to one vault. Valid 30 days. The server skips the 2FA gate when this token is present and valid. Clients delete the stored token on `401`. |
+
 ## WebSocket
 `wss://api.ethos-protocol.app/v1/ws?vault_id={id}` — real-time vault events for
 a single vault. Requires the same `Authorization: Bearer <jwt>` header as REST

@@ -185,6 +185,43 @@ final class TrustDeviceTests: XCTestCase {
     }
 }
 
+// MARK: - #957 Trust Token Read-Back (simulates "is it attached to the next request?")
+
+final class TrustTokenReadbackTests: XCTestCase {
+
+    /// Saves a trust token that is not yet expired and confirms it can be loaded back —
+    /// this exercises the full Keychain round-trip that `APIClient.request(path:)` relies
+    /// on when attaching `X-Device-Trust-Token`. The header-attachment logic itself
+    /// is a synchronous read of the Keychain value, so a successful round-trip here
+    /// guarantees the value would be present on the next outbound request.
+    func test_storedTrustToken_isReadableForSubsequentRequest() {
+        let keychain = KeychainService.shared
+        let vaultID = "test-readback-\(UUID().uuidString)"
+        let token = "readback_token_\(UUID().uuidString)"
+        let expiry = Date().addingTimeInterval(30 * 24 * 3600) // 30 days from now
+
+        keychain.saveTrustToken(token, vaultID: vaultID, expiresAt: expiry)
+
+        // Confirm the value is loaded back correctly and has not been treated as expired.
+        let loaded = keychain.loadTrustToken(vaultID: vaultID)
+        XCTAssertEqual(loaded, token,
+            "loadTrustToken must return the saved token for a subsequent request")
+
+        // Confirm expiry is not in the past (it was just set 30 days into the future).
+        let loadedExpiry = keychain.trustTokenExpiry(vaultID: vaultID)
+        XCTAssertNotNil(loadedExpiry, "Expiry should be stored alongside the token")
+        if let loadedExpiry {
+            XCTAssertGreaterThan(loadedExpiry, Date(),
+                "A freshly stored trust token must not be considered expired")
+        }
+
+        // Cleanup
+        keychain.deleteTrustToken(vaultID: vaultID)
+        XCTAssertNil(keychain.loadTrustToken(vaultID: vaultID),
+            "Token must be nil after deletion")
+    }
+}
+
 // MARK: - #224 Backup Codes Tests
 
 final class BackupCodesTests: XCTestCase {

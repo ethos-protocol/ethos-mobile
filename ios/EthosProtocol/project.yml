@@ -37,6 +37,9 @@ configs:
 settings:
   base:
     SWIFT_VERSION: "5.0"
+    # #955: strict concurrency — all @Observable/@ObservableObject stores are
+    # annotated @MainActor; new concurrency warnings fail the build.
+    SWIFT_STRICT_CONCURRENCY: complete
     CODE_SIGN_STYLE: Automatic
     # TODO(team): set your Apple Developer Team ID before building/archiving,
     # either here or by picking a team in Xcode's Signing & Capabilities tab

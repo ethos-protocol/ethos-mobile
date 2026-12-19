@@ -144,6 +144,16 @@ class ApiClient(
         return encodeURLPathPart(id)
     }
 
+    // #956 / #226: Extract the vault ID from a path like /vaults/{id}/2fa/verify.
+    // Returns null for paths that don't target a specific vault (e.g. /auth/…).
+    // The extracted segment is URL-decoded so it matches the raw vault ID used as a
+    // trust-token key in TokenProvider.
+    private fun vaultIdFromPath(path: String): String? {
+        val match = Regex("/vaults/([^/]+)/").find(path) ?: return null
+        val encoded = match.groupValues.getOrNull(1) ?: return null
+        return runCatching { java.net.URLDecoder.decode(encoded, "UTF-8") }.getOrDefault(encoded)
+    }
+
     // Auth
     suspend fun getChallenge(): ApiResult<AuthChallenge> = get("/auth/challenge")
     suspend fun verifyPasskey(req: PasskeyVerifyRequest): ApiResult<AuthToken> = post("/auth/verify", req)
@@ -278,6 +288,7 @@ class ApiClient(
                     val result = client.get("$baseUrl$path") {
                         standardHeaders()
                         bearerAuth()
+                        deviceTrustHeader(path)
                     }.toApiResult(path)
                     PerformanceMonitor.recordApiCall(
                         path, "GET",
@@ -310,6 +321,7 @@ class ApiClient(
             var response = client.post("$baseUrl$path") {
                 standardHeaders()
                 bearerAuth()
+                deviceTrustHeader(path)
                 antiReplayHeaders(HttpMethod.Post, path, bodyBytes, idempotencyKey)
                 contentType(ContentType.Application.Json)
                 setBody(bodyBytes)
@@ -322,6 +334,7 @@ class ApiClient(
                 response = client.post("$baseUrl$path") {
                     standardHeaders()
                     bearerAuth()
+                    deviceTrustHeader(path)
                     antiReplayHeaders(HttpMethod.Post, path, bodyBytes, idempotencyKey)
                     contentType(ContentType.Application.Json)
                     setBody(bodyBytes)
@@ -333,7 +346,13 @@ class ApiClient(
                 // #211: a 401 can carry a human-readable reason in its body (e.g. an expired
                 // recovery token/proof on completeRecovery) — surface it instead of the
                 // generic "Unauthorized" so the caller isn't left with a dead-end message.
-                401 -> { tokenProvider.clear(); ApiResult.Error(response.unauthorizedMessage(), 401) }
+                401 -> {
+                    tokenProvider.clear()
+                    // #956 / #226: If the 401 is for a vault-scoped path (e.g. the trust token was
+                    // rejected), also delete that vault's trust token so it isn't re-sent.
+                    vaultIdFromPath(path)?.let { tokenProvider.deleteTrustToken(it) }
+                    ApiResult.Error(response.unauthorizedMessage(), 401)
+                }
                 429 -> ApiResult.Error(response.retryAfterMessage(), 429)
                 else -> ApiResult.Error("Server error ${response.status.value}", response.status.value)
             }
@@ -362,6 +381,7 @@ class ApiClient(
             var response = client.delete("$baseUrl$path") {
                 standardHeaders()
                 bearerAuth()
+                deviceTrustHeader(path)
                 antiReplayHeaders(HttpMethod.Delete, path, bodyBytes)
                 contentType(ContentType.Application.Json)
                 setBody(bodyBytes)
@@ -373,6 +393,7 @@ class ApiClient(
                 response = client.delete("$baseUrl$path") {
                     standardHeaders()
                     bearerAuth()
+                    deviceTrustHeader(path)
                     antiReplayHeaders(HttpMethod.Delete, path, bodyBytes)
                     contentType(ContentType.Application.Json)
                     setBody(bodyBytes)
@@ -387,7 +408,12 @@ class ApiClient(
                 // #211: a 401 can carry a human-readable reason in its body (e.g. an expired
                 // recovery token/proof on completeRecovery) — surface it instead of the
                 // generic "Unauthorized" so the caller isn't left with a dead-end message.
-                401 -> { tokenProvider.clear(); ApiResult.Error(response.unauthorizedMessage(), 401) }
+                401 -> {
+                    tokenProvider.clear()
+                    // #956 / #226: Also delete the vault-scoped trust token on 401.
+                    vaultIdFromPath(path)?.let { tokenProvider.deleteTrustToken(it) }
+                    ApiResult.Error(response.unauthorizedMessage(), 401)
+                }
                 429 -> ApiResult.Error(response.retryAfterMessage(), 429)
                 else -> ApiResult.Error("Server error ${response.status.value}", response.status.value)
             }
@@ -475,6 +501,15 @@ class ApiClient(
         tokenProvider.token?.let { header(HttpHeaders.Authorization, "Bearer $it") }
     }
 
+    // #956 / #226: Attach the stored device trust token for the vault this request targets.
+    // The vault ID is extracted from paths like /vaults/{id}/2fa/verify with a simple regex;
+    // if no vault ID is found (e.g. /auth/…) the header is omitted.
+    private fun HttpRequestBuilder.deviceTrustHeader(path: String) {
+        val vaultId = vaultIdFromPath(path) ?: return
+        val trustToken = tokenProvider.loadTrustToken(vaultId) ?: return
+        header("X-Device-Trust-Token", trustToken)
+    }
+
     private fun HttpRequestBuilder.standardHeaders() {
         header(HttpHeaders.UserAgent, USER_AGENT)
         header("X-API-Version", API_VERSION)
@@ -488,7 +523,12 @@ class ApiClient(
                 offlineCache.save(path, Json.encodeToString(kotlinx.serialization.serializer(), body))
                 ApiResult.Success(body)
             }
-            401 -> { tokenProvider.clear(); ApiResult.Error(unauthorizedMessage(), 401) }
+            401 -> {
+                tokenProvider.clear()
+                // #956 / #226: Also delete the vault-scoped trust token on 401.
+                vaultIdFromPath(path)?.let { tokenProvider.deleteTrustToken(it) }
+                ApiResult.Error(unauthorizedMessage(), 401)
+            }
             404 -> ApiResult.Error("Not found", 404)
             else -> ApiResult.Error("Server error ${status.value}", status.value)
         }

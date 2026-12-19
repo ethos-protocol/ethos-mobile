@@ -221,6 +221,9 @@ class AuthViewModel @Inject constructor(
         // the delete unauthenticated. Best-effort: sign-out proceeds locally either way.
         tokenProvider.pushToken?.let { apiClient.unregisterPushToken(it) }
         tokenProvider.clear()
+        // #956 / #226: Wipe all stored device trust tokens — a subsequent user on this
+        // device must not inherit trusted-device bypasses from the previous account.
+        tokenProvider.clearAllTrustTokens()
         tokenProvider.pushToken = null
         // Clear pending actions: queued actions are tied to the authenticated session and
         // should not persist or sync after sign-out (they belong to the previous user's vaults).

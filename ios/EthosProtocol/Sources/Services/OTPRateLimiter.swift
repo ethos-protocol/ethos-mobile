@@ -172,7 +172,7 @@ final class OTPRateLimiter: ObservableObject {
     }
 
     /// Seconds left until the persisted cooldown deadline, or 0 when none is pending.
-    private static func remainingCooldownSeconds(defaults: UserDefaults, now: Date) -> Int {
+    private nonisolated static func remainingCooldownSeconds(defaults: UserDefaults, now: Date) -> Int {
         guard defaults.object(forKey: cooldownDeadlineKey) != nil else { return 0 }
         let deadline = Date(timeIntervalSince1970: defaults.double(forKey: cooldownDeadlineKey))
         let remaining = deadline.timeIntervalSince(now)

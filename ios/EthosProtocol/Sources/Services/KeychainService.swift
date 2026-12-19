@@ -55,6 +55,72 @@ final class KeychainService {
         delete(forKey: tokenExpiryKey)
     }
 
+    // MARK: - Issue #226: per-vault device trust token storage
+
+    private let trustTokenKeyPrefix = "com.ethosprotocol.device_trust_token."
+    private let trustTokenExpiryKeyPrefix = "com.ethosprotocol.device_trust_token_expiry."
+    /// UserDefaults key for the set of vault IDs that have a stored trust token,
+    /// maintained so `deleteAllTrustTokens()` can enumerate them without a Keychain
+    /// wildcard query.
+    private let trustTokenVaultIDsKey = "com.ethosprotocol.trust_token_vault_ids"
+
+    /// Saves a device trust token for `vaultID`. Also records the vault ID in UserDefaults
+    /// so `deleteAllTrustTokens()` can enumerate all stored tokens on sign-out.
+    func saveTrustToken(_ token: String, vaultID: String, expiresAt: Date) {
+        save(token, forKey: "\(trustTokenKeyPrefix)\(vaultID)",
+             accessible: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly)
+        save(String(expiresAt.timeIntervalSince1970),
+             forKey: "\(trustTokenExpiryKeyPrefix)\(vaultID)",
+             accessible: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly)
+        var ids = loadTrustTokenVaultIDs()
+        ids.insert(vaultID)
+        UserDefaults.standard.set(Array(ids), forKey: trustTokenVaultIDsKey)
+    }
+
+    /// Returns the stored device trust token for `vaultID`, or `nil` if none exists or it has
+    /// expired. Expired tokens are deleted automatically before returning `nil`.
+    func loadTrustToken(vaultID: String) -> String? {
+        guard let token = load(forKey: "\(trustTokenKeyPrefix)\(vaultID)") else { return nil }
+        if let expiry = trustTokenExpiry(vaultID: vaultID), expiry <= Date() {
+            deleteTrustToken(vaultID: vaultID)
+            return nil
+        }
+        return token
+    }
+
+    /// Returns the expiry date of the stored device trust token for `vaultID`, or `nil` if none.
+    func trustTokenExpiry(vaultID: String) -> Date? {
+        guard let raw = load(forKey: "\(trustTokenExpiryKeyPrefix)\(vaultID)"),
+              let interval = TimeInterval(raw) else { return nil }
+        return Date(timeIntervalSince1970: interval)
+    }
+
+    /// Deletes the device trust token and its expiry for `vaultID`.
+    func deleteTrustToken(vaultID: String) {
+        delete(forKey: "\(trustTokenKeyPrefix)\(vaultID)")
+        delete(forKey: "\(trustTokenExpiryKeyPrefix)\(vaultID)")
+        var ids = loadTrustTokenVaultIDs()
+        ids.remove(vaultID)
+        UserDefaults.standard.set(Array(ids), forKey: trustTokenVaultIDsKey)
+    }
+
+    /// Deletes all stored device trust tokens — called from `AuthStore.signOut()` so a
+    /// subsequent user on this device does not inherit trust tokens from the previous account.
+    func deleteAllTrustTokens() {
+        for vaultID in loadTrustTokenVaultIDs() {
+            delete(forKey: "\(trustTokenKeyPrefix)\(vaultID)")
+            delete(forKey: "\(trustTokenExpiryKeyPrefix)\(vaultID)")
+        }
+        UserDefaults.standard.removeObject(forKey: trustTokenVaultIDsKey)
+    }
+
+    private func loadTrustTokenVaultIDs() -> Set<String> {
+        guard let ids = UserDefaults.standard.array(forKey: trustTokenVaultIDsKey) as? [String] else {
+            return []
+        }
+        return Set(ids)
+    }
+
     // MARK: - Issue #476: per-account scoped token storage
     //
     // The "active" token/expiry (above) stays a single fixed slot so the rest

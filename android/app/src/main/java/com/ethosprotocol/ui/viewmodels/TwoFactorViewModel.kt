@@ -82,7 +82,16 @@ class TwoFactorViewModel @Inject constructor(
      * Defaulted so existing call sites that only need the API client (tests) stay valid;
      * Hilt always supplies a real handle for the ViewModel it creates.
      */
-    private val savedStateHandle: SavedStateHandle = SavedStateHandle()
+    private val savedStateHandle: SavedStateHandle = SavedStateHandle(),
+    /**
+     * #956 / #226: Trust token storage. Defaulted to a no-op so test call sites that only
+     * pass [apiClient] (or [apiClient] + [savedStateHandle]) continue to compile without
+     * needing to supply a real [TokenProvider].
+     */
+    private val tokenProvider: TokenProvider = object : TokenProvider {
+        override var token: String? = null
+        override fun clear() {}
+    }
 ) : ViewModel() {
 
     private val _state = MutableStateFlow(TwoFactorUiState())
@@ -140,6 +149,12 @@ class TwoFactorViewModel @Inject constructor(
                     deviceTrustExpiresAt = response.expiresAt
                 )
                 _state.value = baseUpdate
+
+                // #956 / #226: Persist the trust token in EncryptedSharedPreferences so it
+                // survives process death and is sent on future requests by ApiClient.
+                if (trustDevice && response.deviceTrustToken != null) {
+                    tokenProvider.saveTrustToken(vaultId, response.deviceTrustToken!!, response.expiresAt)
+                }
 
                 // #224: Generate backup codes immediately after a successful initial TOTP setup
                 // (detected by setupResponse being present and method == totp).

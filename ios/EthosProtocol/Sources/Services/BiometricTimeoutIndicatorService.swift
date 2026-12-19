@@ -3,7 +3,7 @@ import Combine
 
 /// Tracks and displays the remaining time before biometric re-authentication is required.
 /// Shows a countdown timer so users know how much time they have left.
-final class BiometricTimeoutIndicatorService: ObservableObject {
+@MainActor final class BiometricTimeoutIndicatorService: ObservableObject {
     static let shared = BiometricTimeoutIndicatorService()
 
     /// The remaining seconds before re-lock is required. Updates every second.

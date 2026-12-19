@@ -30,6 +30,14 @@ interface TokenProvider {
     fun setSession(authToken: AuthToken) { token = authToken.token }
     fun isNearExpiry(threshold: Duration = Duration.ofSeconds(60)): Boolean = false
     fun clear()
+
+    // #956 / #226: Per-vault device trust token storage. Default implementations are
+    // no-ops so existing fakes (tests) that only implement [token] and [clear] continue
+    // to compile without change.
+    fun saveTrustToken(vaultId: String, token: String, expiresAtIso: String?) {}
+    fun loadTrustToken(vaultId: String): String? = null
+    fun deleteTrustToken(vaultId: String) {}
+    fun clearAllTrustTokens() {}
 }
 
 @Singleton
@@ -122,6 +130,53 @@ class EncryptedTokenProvider @Inject constructor(
     override fun clear() {
         token = null
         expiresAtEpochMillis = null
+    }
+
+    // #956 / #226: Per-vault device trust token storage.
+    // Keys: "trust_token_$vaultId" for the token value, "trust_token_expiry_$vaultId"
+    // for the ISO8601 expiry string — both stored in the same EncryptedSharedPreferences
+    // as the auth token.
+
+    override fun saveTrustToken(vaultId: String, token: String, expiresAtIso: String?) {
+        prefs.edit().apply {
+            putString("trust_token_$vaultId", token)
+            if (expiresAtIso != null) putString("trust_token_expiry_$vaultId", expiresAtIso)
+            else remove("trust_token_expiry_$vaultId")
+        }.apply()
+    }
+
+    override fun loadTrustToken(vaultId: String): String? {
+        val token = prefs.getString("trust_token_$vaultId", null) ?: return null
+        val expiryIso = prefs.getString("trust_token_expiry_$vaultId", null)
+        if (expiryIso != null) {
+            val expiry = runCatching { java.time.Instant.parse(expiryIso) }.getOrNull()
+            if (expiry != null && java.time.Instant.now() >= expiry) {
+                // Token is expired — delete and return null.
+                deleteTrustToken(vaultId)
+                return null
+            }
+        }
+        return token
+    }
+
+    override fun deleteTrustToken(vaultId: String) {
+        prefs.edit().apply {
+            remove("trust_token_$vaultId")
+            remove("trust_token_expiry_$vaultId")
+        }.apply()
+    }
+
+    override fun clearAllTrustTokens() {
+        val keysToDelete = prefs.all.keys
+            .filter { it.startsWith("trust_token_") && !it.startsWith("trust_token_expiry_") }
+        if (keysToDelete.isEmpty()) return
+        prefs.edit().apply {
+            for (key in keysToDelete) {
+                val vaultId = key.removePrefix("trust_token_")
+                remove(key)
+                remove("trust_token_expiry_$vaultId")
+            }
+        }.apply()
     }
 
     private companion object {

@@ -122,6 +122,9 @@ final class AuthStore: ObservableObject {
             KeychainService.shared.deletePushToken()
         }
         KeychainService.shared.deleteToken()
+        // #957 / #226: Wipe all stored device trust tokens — a subsequent user on this
+        // device must not inherit trusted-device bypasses from the previous account.
+        KeychainService.shared.deleteAllTrustTokens()
         // The passkey credential ID and its iCloud-synced vault association both belong to
         // this account — a subsequent user signing in on the same device must not inherit
         // them.

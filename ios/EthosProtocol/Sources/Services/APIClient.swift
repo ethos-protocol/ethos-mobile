@@ -507,7 +507,24 @@ public final class APIClient {
         if let token = bearerToken ?? KeychainService.shared.loadToken() {
             req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
         }
+        // #957 / #226: Attach the stored device trust token for the vault this request
+        // targets, if one exists and has not yet expired. The header is scoped per vault —
+        // the vault ID is extracted from paths like /vaults/{id}/2fa/verify.
+        if let vaultID = Self.vaultID(fromPath: path),
+           let trustToken = KeychainService.shared.loadTrustToken(vaultID: vaultID) {
+            req.setValue(trustToken, forHTTPHeaderField: "X-Device-Trust-Token")
+        }
         return req
+    }
+
+    /// Extracts the vault ID from a path of the form `/vaults/{id}/…`, decoding any
+    /// percent-encoding so the result matches the raw value used as a Keychain key.
+    /// Returns `nil` for paths that don't target a specific vault.
+    static func vaultID(fromPath path: String) -> String? {
+        let parts = path.split(separator: "/", omittingEmptySubsequences: true).map(String.init)
+        // parts[0] == "vaults", parts[1] == vaultID
+        guard parts.count >= 2, parts[0] == "vaults" else { return nil }
+        return parts[1].removingPercentEncoding ?? parts[1]
     }
 
     // Anti-replay headers (task #121, see shared/api-contract.md).
@@ -640,6 +657,11 @@ public final class APIClient {
             // The token the server rejected is no longer valid — drop it locally so we
             // don't keep sending it, and so a relaunch correctly shows the sign-in screen.
             KeychainService.shared.deleteToken()
+            // #957 / #226: If the 401 targets a specific vault (e.g. the trust token was
+            // rejected), also delete that vault's trust token so it isn't re-sent.
+            if let vaultID = Self.vaultID(fromPath: request.url?.path ?? "") {
+                KeychainService.shared.deleteTrustToken(vaultID: vaultID)
+            }
             // #211: a 401 can carry a human-readable reason in its body (e.g. an expired
             // recovery token/proof on /auth/recover/link) — surface it instead of the
             // generic "Authentication required" so the caller isn't left on a dead end.
