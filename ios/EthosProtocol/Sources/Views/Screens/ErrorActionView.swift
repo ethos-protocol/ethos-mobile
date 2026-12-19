@@ -9,6 +9,8 @@ struct ErrorActionView: View {
     let error: ErrorPresentation
     var retry: (() -> Void)?
 
+    @State private var showingSupportPreview = false
+
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             Text(error.message)
@@ -25,23 +27,76 @@ struct ErrorActionView: View {
                         .font(.caption.bold())
                 }
                 if error.showsContactSupport {
-                    Link("Contact Support", destination: SupportContact.mailURL(errorMessage: error.message))
-                        .font(.caption.bold())
+                    Button("Contact Support") {
+                        showingSupportPreview = true
+                    }
+                    .font(.caption.bold())
                 }
             }
         }
         .multilineTextAlignment(.leading)
+        .sheet(isPresented: $showingSupportPreview) {
+            SupportEmailPreviewView(errorMessage: error.message)
+        }
+    }
+}
+
+/// Shows the operator the exact (already-redacted) text that will be sent
+/// before handing off to Mail, since the error text on screen can otherwise
+/// carry server text, IDs, or token fragments the user would unknowingly
+/// forward by email.
+struct SupportEmailPreviewView: View {
+    @Environment(\.dismiss) var dismiss
+    let errorMessage: String
+
+    private var redactedBody: String {
+        SupportContact.redactedBody(errorMessage: errorMessage)
+    }
+
+    var body: some View {
+        NavigationView {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 12) {
+                    Text("This is exactly what will be sent to \(SupportContact.email):")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                    Text(redactedBody)
+                        .font(.caption.monospaced())
+                        .textSelection(.enabled)
+                        .padding(8)
+                        .background(Color(.secondarySystemBackground))
+                        .cornerRadius(8)
+                }
+                .padding()
+            }
+            .navigationTitle("Contact Support")
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel") { dismiss() }
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Link("Send", destination: SupportContact.mailURL(errorMessage: errorMessage))
+                        .font(.body.bold())
+                }
+            }
+        }
     }
 }
 
 enum SupportContact {
     static let email = "support@ethos-protocol.app"
 
+    /// The error message run through `LogRedactor` so bearer tokens, nonces,
+    /// and other sensitive fragments never reach an outgoing support email.
+    static func redactedBody(errorMessage: String) -> String {
+        "I ran into this error:\n\(LogRedactor.redactString(errorMessage))"
+    }
+
     static func mailURL(errorMessage: String) -> URL {
         var components = URLComponents(string: "mailto:\(email)")!
         components.queryItems = [
             URLQueryItem(name: "subject", value: "Ethos-Protocol app issue"),
-            URLQueryItem(name: "body", value: "I ran into this error:\n\(errorMessage)")
+            URLQueryItem(name: "body", value: redactedBody(errorMessage: errorMessage))
         ]
         return components.url ?? URL(string: "mailto:\(email)")!
     }

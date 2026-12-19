@@ -81,13 +81,19 @@ end
 
 # Package name and versionName come from app/build.gradle.kts (single source of
 # truth); the versionCode is computed per upload.
+#
+# #922: the actual defaultConfig.versionName is now `resolvedVersionName`, which reads the
+# ETHOS_VERSION_NAME env var build_bundle sets below (falling back to the `gradleVersionName`
+# literal for local/dev builds with no env var). Fastlane still reads that `gradleVersionName`
+# literal via regex rather than evaluating Gradle, so the constant name below must stay in
+# sync with app/build.gradle.kts.
 def release_info
   gradle = File.read(APP_GRADLE)
   package_name = gradle[/applicationId\s*=\s*"([^"]+)"/, 1]
-  version = gradle[/versionName\s*=\s*"([^"]+)"/, 1]
+  version = gradle[/gradleVersionName\s*=\s*"([^"]+)"/, 1]
   UI.user_error!("Could not read applicationId from #{APP_GRADLE}") if package_name.to_s.empty?
   unless version.to_s.match?(/\A\d+\.\d+\.\d+\z/)
-    UI.user_error!("versionName '#{version}' in app/build.gradle.kts is not X.Y.Z")
+    UI.user_error!("gradleVersionName '#{version}' in app/build.gradle.kts is not X.Y.Z")
   end
   { package_name: package_name, version: version }
 end
@@ -101,6 +107,37 @@ def check_release_tag!(version)
 
   UI.user_error!("Tag #{tag} does not match versionName #{version} in android/app/build.gradle.kts. " \
                  "Bump versionName in a commit, then tag that commit #{TAG_PREFIX}#{version}.")
+end
+
+# The highest existing vX.Y.Z tag reachable from this checkout, or nil if none exist yet.
+def latest_release_tag
+  out, status = Open3.capture2("git", "-C", REPO_ROOT, "tag", "--list", "#{TAG_PREFIX}[0-9]*.[0-9]*.[0-9]*")
+  return nil unless status.success?
+
+  tags = out.split("\n").map(&:strip).reject(&:empty?)
+  return nil if tags.empty?
+
+  tags.max_by { |t| Gem::Version.new(t.delete_prefix(TAG_PREFIX)) }
+rescue ArgumentError
+  nil
+end
+
+# #922: a release can also be shipped for real via workflow_dispatch from main with
+# dry_run:false (android-play-store-release.yml restricts real uploads to main or a
+# vX.Y.Z tag) — that path carries no RELEASE_TAG, so check_release_tag! above never runs
+# for it. Without this guard, gradleVersionName could go unbumped release after release,
+# which is exactly how AppVersionChecker ended up always seeing "1.0.0" on every device.
+def check_version_was_bumped!(version)
+  return unless ENV["RELEASE_TAG"].to_s.empty?
+
+  previous = latest_release_tag
+  return if previous.nil?
+
+  previous_version = previous.delete_prefix(TAG_PREFIX)
+  return unless previous_version == version
+
+  UI.user_error!("gradleVersionName #{version} has not changed since the last release (#{previous}). " \
+                 "Bump gradleVersionName in android/app/build.gradle.kts before releasing again.")
 end
 
 def generate_release_notes(version)
@@ -188,8 +225,12 @@ def next_version_code(info, json_key)
   code
 end
 
-def build_bundle(version_code: nil)
+def build_bundle(version_code: nil, version_name: nil)
   ENV["ETHOS_VERSION_CODE"] = version_code.to_s if version_code
+  # #922: drive the real built artifact's versionName from the value release_info already
+  # validated, rather than relying on Gradle re-reading the same literal through a second,
+  # independent code path.
+  ENV["ETHOS_VERSION_NAME"] = version_name if version_name
   gradle(
     task: "bundle",
     build_type: "Release",
@@ -254,6 +295,7 @@ platform :android do
   lane :validate do |options|
     info = release_info
     check_release_tag!(info[:version])
+    check_version_was_bumped!(info[:version])
     UI.message("#{info[:package_name]} #{info[:version]}")
     rollout_fraction(options[:rollout], allow_full: true) if options[:rollout]
     notes = generate_release_notes(info[:version])
@@ -269,7 +311,10 @@ platform :android do
     info = validate
 
     if dry_run
-      aab = build_bundle(version_code: ENV["VERSION_CODE"].to_s.strip.empty? ? nil : ENV["VERSION_CODE"])
+      aab = build_bundle(
+        version_code: ENV["VERSION_CODE"].to_s.strip.empty? ? nil : ENV["VERSION_CODE"],
+        version_name: info[:version]
+      )
       verify_release_pins!(strict: false)
       signer = bundle_signer(aab)
       UI.message("Bundle: #{aab} (#{signer ? "signed by #{signer}" : 'UNSIGNED: no upload keystore configured'})")
@@ -286,7 +331,7 @@ platform :android do
     version_code = next_version_code(info, json_key)
     UI.message("Building #{info[:version]} (versionCode #{version_code})")
 
-    aab = build_bundle(version_code: version_code)
+    aab = build_bundle(version_code: version_code, version_name: info[:version])
     verify_release_pins!(strict: true)
     signer = bundle_signer(aab) || UI.user_error!("#{aab} is not signed; check the upload keystore secrets")
     UI.success("Bundle signed by #{signer}")

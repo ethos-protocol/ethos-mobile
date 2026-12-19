@@ -221,6 +221,28 @@ jobs:
         run: |
           python3 ../.github/scripts/track_build_size.py android "${{ vars.ANDROID_BASE_SIZE_MB }}"
 
+      # #922: versionName used to be an unconditional literal, so a release could ship with
+      # the env-var plumbing silently falling back to the wrong default and nobody would
+      # notice until AppVersionChecker misbehaved on-device. This asserts the APK fastlane
+      # actually uploads carries the same versionName app/build.gradle.kts's literal default
+      # (or, on a real release build, ETHOS_VERSION_NAME) resolves to.
+      - name: Verify APK reports the expected versionName
+        run: |
+          set -euo pipefail
+          APK="app/build/outputs/apk/release/app-release.apk"
+          AAPT="$(find "$ANDROID_HOME/build-tools" -maxdepth 1 -mindepth 1 -type d | sort -V | tail -1)/aapt"
+          ACTUAL=$("$AAPT" dump badging "$APK" | sed -n "s/.*versionName='\([^']*\)'.*/\1/p" | head -1)
+          EXPECTED="${ETHOS_VERSION_NAME:-$(sed -n "s/.*gradleVersionName *= *\"\([^\"]*\)\".*/\1/p" app/build.gradle.kts | head -1)}"
+          if [ -z "$ACTUAL" ] || [ -z "$EXPECTED" ]; then
+            echo "::error::Could not determine actual ('$ACTUAL') or expected ('$EXPECTED') versionName"
+            exit 1
+          fi
+          if [ "$ACTUAL" != "$EXPECTED" ]; then
+            echo "::error::APK versionName '$ACTUAL' does not match the expected '$EXPECTED'"
+            exit 1
+          fi
+          echo "APK versionName: $ACTUAL (matches expected)"
+
       # task #173: A release build must never ship placeholder certificate pins — the
       # failure mode is silent until every user hits a connection failure in production.
       # This inspects the pin value actually compiled into the release BuildConfig (falling

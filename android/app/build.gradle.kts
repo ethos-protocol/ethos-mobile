@@ -79,6 +79,19 @@ val playVersionCode = System.getenv("ETHOS_VERSION_CODE")?.takeIf { it.isNotBlan
         ?: throw GradleException("ETHOS_VERSION_CODE must be an integer from 1 to 2100000000, got '$it'")
 }
 
+// #922: versionName used to be hardcoded unconditionally, so AppVersionChecker on-device
+// always reported "1.0.0" even after a real release shipped a newer build. The release
+// pipeline (android/fastlane/Fastfile's build_bundle) now exports ETHOS_VERSION_NAME with
+// the same version it already validated against the release tag, mirroring how
+// ETHOS_VERSION_CODE is injected above. Local/debug builds have no such env var and keep
+// using the literal default below.
+val gradleVersionName = "1.0.0"
+val resolvedVersionName = System.getenv("ETHOS_VERSION_NAME")?.takeIf { it.isNotBlank() }?.also {
+    if (!it.matches(Regex("""\d+\.\d+\.\d+"""))) {
+        throw GradleException("ETHOS_VERSION_NAME must be X.Y.Z, got '$it'")
+    }
+} ?: gradleVersionName
+
 val releaseKeystorePath = signingProp("ANDROID_KEYSTORE_PATH", "ANDROID_KEYSTORE_PATH")
 val releaseKeystorePassword = signingProp("ANDROID_KEYSTORE_PASSWORD", "ANDROID_KEYSTORE_PASSWORD")
 val releaseKeyAlias = signingProp("ANDROID_KEY_ALIAS", "ANDROID_KEY_ALIAS")
@@ -97,7 +110,7 @@ android {
         minSdk = 28
         targetSdk = 35
         versionCode = playVersionCode ?: 1
-        versionName = "1.0.0"
+        versionName = resolvedVersionName
         // Enable multidex to support large dependency trees that exceed the 64K method
         // reference limit per dex file (#430). minSdk = 28 (API 28+) means the platform
         // provides native multidex support — no legacy androidx.multidex library or

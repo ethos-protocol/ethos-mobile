@@ -43,15 +43,38 @@ class AppVersionChecker @Inject constructor(
     }.getOrNull()
 
     companion object {
-        /** Compares dotted numeric versions; non-numeric segments are treated as 0. */
+        /**
+         * Compares dotted numeric versions, each optionally followed by a
+         * `-suffix` (e.g. "1.0.0-rc1"). Non-numeric numeric-segments are
+         * treated as 0. A pre-release suffix always ranks below the matching
+         * release with no suffix (so "1.0.0-rc1" < "1.0.0"); when both sides
+         * carry a suffix, the suffixes are compared lexicographically as a
+         * best-effort ordering, not a full semver precedence engine (#921).
+         */
         internal fun compareVersions(a: String, b: String): Int {
-            val pa = a.split('.').map { it.toIntOrNull() ?: 0 }
-            val pb = b.split('.').map { it.toIntOrNull() ?: 0 }
+            val (aNumeric, aSuffix) = splitVersion(a)
+            val (bNumeric, bSuffix) = splitVersion(b)
+            val pa = aNumeric.split('.').map { it.toIntOrNull() ?: 0 }
+            val pb = bNumeric.split('.').map { it.toIntOrNull() ?: 0 }
             for (i in 0 until maxOf(pa.size, pb.size)) {
                 val diff = pa.getOrElse(i) { 0 }.compareTo(pb.getOrElse(i) { 0 })
                 if (diff != 0) return diff
             }
-            return 0
+            return when {
+                aSuffix == null && bSuffix == null -> 0
+                aSuffix == null -> 1
+                bSuffix == null -> -1
+                else -> aSuffix.compareTo(bSuffix)
+            }
+        }
+
+        private fun splitVersion(version: String): Pair<String, String?> {
+            val dashIndex = version.indexOf('-')
+            return if (dashIndex == -1) {
+                version to null
+            } else {
+                version.substring(0, dashIndex) to version.substring(dashIndex + 1)
+            }
         }
     }
 }

@@ -62,6 +62,12 @@ class MainActivity : FragmentActivity() {
 
     private val authVm: AuthViewModel by viewModels()
 
+    // Runs AppVersionChecker on startup (via its init block) and again on every
+    // foreground resume below, so a forced-update gate published by the server
+    // actually takes effect instead of only being reachable from AppModule's
+    // provider with nothing ever calling check() (#920).
+    private val appVersionVm: AppVersionCheckViewModel by viewModels()
+
     private val notificationPermissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestPermission()
     ) { /* result handled gracefully — denial does not break the app */ }
@@ -74,6 +80,7 @@ class MainActivity : FragmentActivity() {
     override fun onResume() {
         super.onResume()
         pushTokenRegistrar.retryPendingIfNeeded()
+        appVersionVm.recheck()
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -113,12 +120,23 @@ class MainActivity : FragmentActivity() {
                         }
                     }
                 )
-                AppNavigation(
-                    beneficiaryAccept = beneficiaryAccept,
-                    vaultDeepLink = vaultDeepLink,
-                    onBeneficiaryAcceptConsumed = { deepLinkViewModel.consumeBeneficiaryAccept() },
-                    onVaultDeepLinkConsumed = { deepLinkViewModel.consumeVaultDeepLink() }
-                )
+                val versionStatus by appVersionVm.status.collectAsStateWithLifecycle()
+                if (versionStatus is com.ethosprotocol.services.UpdateStatus.ForcedUpdate) {
+                    // Forced update blocks the entire app — don't render navigation underneath.
+                    AppVersionGate(vm = appVersionVm)
+                } else {
+                    Column(Modifier.fillMaxSize()) {
+                        AppVersionGate(vm = appVersionVm)
+                        Box(Modifier.weight(1f)) {
+                            AppNavigation(
+                                beneficiaryAccept = beneficiaryAccept,
+                                vaultDeepLink = vaultDeepLink,
+                                onBeneficiaryAcceptConsumed = { deepLinkViewModel.consumeBeneficiaryAccept() },
+                                onVaultDeepLinkConsumed = { deepLinkViewModel.consumeVaultDeepLink() }
+                            )
+                        }
+                    }
+                }
             }
         }
 
