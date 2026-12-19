@@ -47,6 +47,39 @@ xcuserdata/
 **/ReferenceImages/
 **/FailureDiffs/
 
+# ── Loose fix/test scratch files at the repo root ─────────────────────────────
+# Issue work happens in android/ ios/ shared/ source trees. Patch-like scratch
+# files ("*_fixes.*", "<Class>Test.kt") and issue-numbered snippets ("*_801.swift")
+# at the root belong to no build and must never be committed again.
+/*_fixes.kt
+/*_fixes.swift
+/*_fixes.java
+/*_fixes.ts
+/*_fixes.js
+/*Test.kt
+/*Test.java
+/*Test.swift
+/*Tests.kt
+/*Tests.swift
+/*_[0-9]*.swift
+/*_[0-9]*.kt
+/*_[0-9]*.java
+/scratch/
+/notes/
+/tmp/
+*.orig
+*.rej
+*.patch
+*.diff
+*.orig
+*.rej
+*.patch
+*.diff
+.codex/
+.cursor/
+.aider*
+*.log
+
 # ── Secrets / credentials (never commit) ─────────────────────────────────────
 google-services.json
 GoogleService-Info.plist
