@@ -5,6 +5,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
@@ -13,6 +14,7 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.ethosprotocol.R
+import com.ethosprotocol.models.StellarAddress
 import com.ethosprotocol.ui.AcceptanceViewModel
 import com.ethosprotocol.ui.VaultViewModel
 
@@ -115,12 +117,17 @@ fun ManageBeneficiaryScreen(
     vm: VaultViewModel = hiltViewModel()
 ) {
     val state by vm.state.collectAsStateWithLifecycle()
-    var newBeneficiary by remember { mutableStateOf("") }
-    var showConfirmation by remember { mutableStateOf(false) }
+    var newBeneficiary by rememberSaveable { mutableStateOf("") }
+    var showConfirmation by rememberSaveable { mutableStateOf(false) }
 
     // The server rejects an address that is empty or unchanged. Mirror the same
-    // validation used by iOS BeneficiaryUpdate.isValidNewBeneficiary().
-    val isAddressValid = newBeneficiary.trim().isNotEmpty() && newBeneficiary.trim() != vault.beneficiary
+    // validation used by iOS BeneficiaryUpdate.isValidNewBeneficiary(), and also
+    // require Stellar StrKey format (shared/stellar-validation-spec.md) so a
+    // malformed address is caught client-side instead of round-tripping to the
+    // server only to be rejected after the user has confirmed the change (#934).
+    val trimmedBeneficiary = newBeneficiary.trim()
+    val isFormatValid = StellarAddress.isValidPublicKey(trimmedBeneficiary)
+    val isAddressValid = isFormatValid && trimmedBeneficiary != vault.beneficiary
 
     LaunchedEffect(state.beneficiaryUpdated) {
         if (state.beneficiaryUpdated) {
@@ -159,7 +166,7 @@ fun ManageBeneficiaryScreen(
             Spacer(Modifier.height(4.dp))
             Text(stringResource(R.string.manage_beneficiary_to_label), style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Text(newBeneficiary.trim(),
+            Text(trimmedBeneficiary,
                 style = MaterialTheme.typography.bodySmall,
                 fontFamily = FontFamily.Monospace)
             state.error?.let {
@@ -169,7 +176,7 @@ fun ManageBeneficiaryScreen(
             }
             Spacer(Modifier.height(24.dp))
             Button(
-                onClick = { vm.updateBeneficiary(vault.id, newBeneficiary.trim()) },
+                onClick = { vm.updateBeneficiary(vault.id, trimmedBeneficiary) },
                 modifier = Modifier.fillMaxWidth(),
                 enabled = !state.isLoading
             ) {
@@ -192,7 +199,12 @@ fun ManageBeneficiaryScreen(
                 modifier = Modifier.fillMaxWidth(),
                 isError = newBeneficiary.isNotEmpty() && !isAddressValid,
                 supportingText = if (newBeneficiary.isNotEmpty() && !isAddressValid) {
-                    { Text(stringResource(R.string.manage_beneficiary_error_empty)) }
+                    {
+                        Text(
+                            if (!isFormatValid) stringResource(R.string.manage_beneficiary_new_address_hint)
+                            else stringResource(R.string.manage_beneficiary_error_empty)
+                        )
+                    }
                 } else null
             )
             state.error?.let {

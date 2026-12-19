@@ -216,4 +216,23 @@ final class APIContractTests: XCTestCase {
 
         XCTAssertTrue(MockURLProtocol.requestedURLs.contains { $0.absoluteString.contains("withdraw") })
     }
+
+    // #935: must call the path documented in shared/api-contract.md under §Auth.
+    // See the ⚠️ note there explaining why this one-step email+backup-code flow
+    // and Android's two-step /auth/recovery/initiate+complete are both currently
+    // documented as real, separate protocols for the same "lost your device"
+    // feature, rather than one being "the" canonical path.
+    func test_linkAdditionalPasskey_callsDocumentedRecoverLinkPath() async throws {
+        let url = "https://api.ethos-protocol.app/v1/auth/recover/link"
+        let response = HTTPURLResponse(url: URL(string: url)!, statusCode: 200, httpVersion: "HTTP/1.1", headerFields: nil)!
+        MockURLProtocol.mockResponses[url] = (data: "{}".data(using: .utf8)!, response: response)
+
+        let proof = AccountRecoveryProof(email: "alice@example.com", backupCode: "ABCD-1234")
+        _ = try await client.linkAdditionalPasskey(existingAccountProof: proof, credentialID: "cred-1", publicKey: "pub-key", clientDataJSON: "client-data")
+
+        XCTAssertTrue(
+            MockURLProtocol.requestedURLs.contains { $0.absoluteString == url },
+            "linkAdditionalPasskey must call the path documented in shared/api-contract.md"
+        )
+    }
 }

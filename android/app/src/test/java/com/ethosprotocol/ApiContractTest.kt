@@ -5,6 +5,8 @@ import com.ethosprotocol.api.ApiResult
 import com.ethosprotocol.api.NetworkMonitor
 import com.ethosprotocol.api.OfflineCache
 import com.ethosprotocol.api.TokenProvider
+import com.ethosprotocol.models.RecoveryCompleteRequest
+import com.ethosprotocol.models.RecoveryInitiateRequest
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.respond
 import io.ktor.http.HttpHeaders
@@ -307,5 +309,62 @@ class ApiContractTest {
         apiClient.checkIn("vault-1")
 
         assertTrue("POST requests must include Content-Type: application/json", hasContentType)
+    }
+
+    // ── #935: both clients' recovery paths must be the ones shared/api-contract.md
+    // documents under §Auth. These two literal path strings must be kept in sync
+    // with that table by hand — see the ⚠️ note there explaining why Android's
+    // two-step /auth/recovery/initiate+complete and iOS's one-step
+    // /auth/recover/link are both currently documented as real, separate protocols
+    // for the same feature, rather than one being "the" canonical path. ──
+
+    @Test
+    fun `initiateRecovery calls the documented recovery-initiate path`() = runTest {
+        every { tokenProvider.token } returns null
+        every { tokenProvider.isNearExpiry() } returns false
+
+        var capturedPath: String? = null
+        val engine = MockEngine { request ->
+            capturedPath = request.url.encodedPath
+            respond(
+                content = """{"recovery_token":"tok","expires_at":"2026-01-01T00:00:00Z"}""",
+                status = HttpStatusCode.OK,
+                headers = headersOf(HttpHeaders.ContentType, "application/json")
+            )
+        }
+
+        val apiClient = ApiClient(tokenProvider, networkMonitor, offlineCache, "https://test", engine)
+        apiClient.initiateRecovery(RecoveryInitiateRequest("alice"))
+
+        assertEquals(
+            "initiateRecovery must call the path documented in shared/api-contract.md",
+            "/auth/recovery/initiate",
+            capturedPath
+        )
+    }
+
+    @Test
+    fun `completeRecovery calls the documented recovery-complete path`() = runTest {
+        every { tokenProvider.token } returns null
+        every { tokenProvider.isNearExpiry() } returns false
+
+        var capturedPath: String? = null
+        val engine = MockEngine { request ->
+            capturedPath = request.url.encodedPath
+            respond(
+                content = "{}",
+                status = HttpStatusCode.OK,
+                headers = headersOf(HttpHeaders.ContentType, "application/json")
+            )
+        }
+
+        val apiClient = ApiClient(tokenProvider, networkMonitor, offlineCache, "https://test", engine)
+        apiClient.completeRecovery(RecoveryCompleteRequest("tok", "cred-1", "pub-key", "client-data"))
+
+        assertEquals(
+            "completeRecovery must call the path documented in shared/api-contract.md",
+            "/auth/recovery/complete",
+            capturedPath
+        )
     }
 }

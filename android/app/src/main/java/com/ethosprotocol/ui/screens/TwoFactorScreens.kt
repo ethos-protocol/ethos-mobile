@@ -5,6 +5,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
@@ -129,10 +130,18 @@ private fun TwoFactorVerifyScreen(
     vm: TwoFactorViewModel
 ) {
     val state by vm.state.collectAsStateWithLifecycle()
-    var otp by remember { mutableStateOf("") }
+    // rememberSaveable (#933): survives a configuration change (e.g. rotation)
+    // mid-verification instead of clearing the code the user already typed.
+    // This only persists to the Activity's in-memory saved-instance-state Bundle
+    // during a config change / process-death restore — it is never written to
+    // disk or logs by this app. Sentry (configured in EthosProtocolApplication)
+    // does not enable screenshot or view-hierarchy attachment, so no crash-
+    // reporting capture of this field exists either; it reverts to "" like any
+    // other screen-local state once this composable leaves composition.
+    var otp by rememberSaveable { mutableStateOf("") }
     val isInitialSetup = provisioningUri != null
     // #226: "Remember this device" opt-in.
-    var trustDevice by remember { mutableStateOf(false) }
+    var trustDevice by rememberSaveable { mutableStateOf(false) }
 
     LaunchedEffect(state.verified) {
         if (state.verified) onVerified()

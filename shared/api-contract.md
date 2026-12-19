@@ -52,10 +52,27 @@ The server must:
 | POST | `/auth/verify` | Verify passkey assertion, returns `AuthToken` |
 | POST | `/auth/register` | Register new passkey credential, returns `AuthToken` directly (#2) — no separate `/auth/verify` call is needed right after registering |
 | POST | `/auth/refresh` | Proactively refresh the current session before it expires, returns a new `AuthToken` (#3) |
-| POST | `/auth/recover/link` | Link a new passkey to an existing account, once identity is proven via email/backup code ("lost your device" recovery) |
+| POST | `/auth/recover/link` | iOS's "lost your device" recovery (#5): link a new passkey to an existing account in one call, once identity is proven via email + backup code |
+| POST | `/auth/recovery/initiate` | Android's "lost your device" recovery (#211), step 1 of 2: given `username`, emails a one-time code and returns a short-lived `recovery_token` naming that pending attempt — see ⚠️ below |
+| POST | `/auth/recovery/complete` | Android's "lost your device" recovery (#211), step 2 of 2: given the `recovery_token` from `initiate` plus new passkey credential data, links the passkey once the emailed code has been confirmed — see ⚠️ below |
 | GET | `/auth/sessions` | List active sessions (devices) holding a valid JWT for the calling account — see §Session/Device List (#208) |
 | DELETE | `/auth/sessions/{id}` | Revoke a single session by id ("Sign out this device") — see §Session/Device List (#208) |
 | DELETE | `/auth/sessions` | Revoke every session except the caller's current one ("Sign out all other devices") — see §Session/Device List (#208) |
+
+> ⚠️ **#935 — two platforms, two recovery protocols, same feature.** iOS's `#5` and
+> Android's `#211` were both meant to implement the one "lost your device" recovery
+> feature, but they ended up as genuinely different protocols: iOS proves identity
+> with an existing backup code in a single call (`/auth/recover/link`); Android
+> proves it with an emailed one-time code across two calls (`/auth/recovery/initiate`
+> then `/auth/recovery/complete`). Before this fix, only the iOS path was listed
+> here, so Android's calls were silently undocumented — see `RecoveryInitiateRequest`/
+> `RecoveryCompleteRequest` below for the second protocol's real shape. **Both are
+> listed here because both are real and shipped today, not because either is
+> endorsed as canonical.** Picking one and migrating the other client is a real
+> product/backend decision this file cannot make on its own (it needs the backend
+> owners' input on which flow the server is actually meant to support long-term);
+> until that happens, do not assume these are interchangeable, and do not assume
+> the backend supports both indefinitely.
 
 ### Vaults
 | Method | Path | Description |
@@ -509,13 +526,49 @@ normal WebAuthn registration ceremony against a `/auth/challenge` obtained for t
 account) rather than issuing a session directly. Clients call `POST /auth/verify`
 afterwards to authenticate with the newly linked passkey.
 
-**Expiry (#211):** the same applies to Android's `RecoveryCompleteRequest`/`recovery_token`,
-issued by `POST /auth/recovery/initiate` with a limited lifetime. If the recovery token/proof
-has expired by the time the client completes the ceremony, the server responds `401` with a
-human-readable message in the body: `{"error": "<message>"}` (e.g. `"Your recovery code has
-expired. Please request a new one."`). Clients must surface this message as-is rather than the
-generic "sign in again" copy normally shown for a `401`, and let the user request a fresh code
-instead of leaving them on a dead-end error.
+### RecoveryInitiateRequest / RecoveryInitiateResponse
+Android's alternative recovery protocol (#211) — see the ⚠️ note under §Auth above for why
+this coexists with `RecoverAccessLinkRequest` rather than replacing it.
+
+`POST /auth/recovery/initiate` request:
+```json
+{ "username": "string" }
+```
+Response:
+```json
+{
+  "recovery_token": "string",
+  "expires_at": "string (ISO 8601)"
+}
+```
+`username` identifies the account; the server emails a one-time code to that account's
+verified address and returns `recovery_token` naming this specific pending recovery attempt,
+valid until `expires_at`.
+
+### RecoveryCompleteRequest
+`POST /auth/recovery/complete` request:
+```json
+{
+  "recovery_token": "string",
+  "credential_id": "base64url",
+  "public_key": "base64url",
+  "client_data_json": "base64url"
+}
+```
+`recovery_token` must be the value returned by the matching `initiate` call, and the server is
+expected to tie it to confirmation of the emailed one-time code — the Android client never
+re-sends the code itself in this request, so the exact code-confirmation step is implied by
+its flow rather than independently documented here; this is a real open question for whoever
+answers the ⚠️ note's canonical-flow decision above, not something this doc can resolve on its
+own. `credential_id`/`public_key`/`client_data_json` are from a normal WebAuthn registration
+ceremony, the same as `RecoverAccessLinkRequest` above.
+
+**Expiry (#211):** if `recovery_token` has expired by the time the client calls `complete`, the
+server responds `401` with a human-readable message in the body: `{"error": "<message>"}` (e.g.
+`"Your recovery code has expired. Please request a new one."`). Clients must surface this
+message as-is rather than the generic "sign in again" copy normally shown for a `401`, and let
+the user request a fresh code instead of leaving them on a dead-end error. The same expired-proof
+handling applies to `RecoverAccessLinkRequest`'s email/backup-code proof on `/auth/recover/link`.
 
 ### BeneficiaryUpdateRequest
 ```json
