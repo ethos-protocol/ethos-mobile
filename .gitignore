@@ -32,6 +32,7 @@ local.properties
 **/src/test/snapshots/
 **/snapshots/images/
 **/__snapshots__/
+*.snap
 
 # ── iOS / Xcode build artefacts (see also ios/EthosProtocol/.gitignore) ───────
 ios/EthosProtocol/Xcode/

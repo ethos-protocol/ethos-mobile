@@ -7,6 +7,7 @@ import com.ethosprotocol.models.TwoFactorStatus
 import com.ethosprotocol.models.Enable2FARequest
 import com.ethosprotocol.models.Enable2FAResponse
 import com.ethosprotocol.models.Verify2FARequest
+import com.ethosprotocol.security.SessionLockManager
 import io.ktor.client.*
 import io.ktor.client.call.*
 import io.ktor.client.engine.HttpClientEngine
@@ -329,7 +330,12 @@ class ApiClient(
                 ApiCompressionMetrics.record(response)
             }
             val result = when (response.status.value) {
-                in 200..299 -> ApiResult.Success(if (T::class == Unit::class) Unit as T else response.body())
+                in 200..299 -> {
+                    // #964: a successful POST response counts as activity — reset the session
+                    // inactivity clock so active users are not locked out mid-session.
+                    SessionLockManager.onRequestSucceeded()
+                    ApiResult.Success(if (T::class == Unit::class) Unit as T else response.body())
+                }
                 // #211: a 401 can carry a human-readable reason in its body (e.g. an expired
                 // recovery token/proof on completeRecovery) — surface it instead of the
                 // generic "Unauthorized" so the caller isn't left with a dead-end message.
@@ -383,7 +389,12 @@ class ApiClient(
             // checked explicitly here (as get()/post() already do) — otherwise a failed
             // deletion (401/500/etc.) is silently reported back to callers as success.
             val result = when (response.status.value) {
-                in 200..299 -> ApiResult.Success(if (T::class == Unit::class) Unit as T else response.body())
+                in 200..299 -> {
+                    // #964: a successful DELETE response counts as activity — reset the session
+                    // inactivity clock so active users are not locked out mid-session.
+                    SessionLockManager.onRequestSucceeded()
+                    ApiResult.Success(if (T::class == Unit::class) Unit as T else response.body())
+                }
                 // #211: a 401 can carry a human-readable reason in its body (e.g. an expired
                 // recovery token/proof on completeRecovery) — surface it instead of the
                 // generic "Unauthorized" so the caller isn't left with a dead-end message.
@@ -486,6 +497,9 @@ class ApiClient(
             in 200..299 -> {
                 val body: T = body()
                 offlineCache.save(path, Json.encodeToString(kotlinx.serialization.serializer(), body))
+                // #964: a successful GET response counts as user-visible activity — reset the
+                // session inactivity clock so active users are not locked out mid-session.
+                SessionLockManager.onRequestSucceeded()
                 ApiResult.Success(body)
             }
             401 -> { tokenProvider.clear(); ApiResult.Error(unauthorizedMessage(), 401) }

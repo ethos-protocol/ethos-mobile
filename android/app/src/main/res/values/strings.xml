@@ -48,6 +48,8 @@
     <string name="sign_in_with_passkey">Sign in with Passkey</string>
     <string name="create_account">Create account</string>
     <string name="auth_too_many_attempts">Too many failed attempts. Try again in %1$ds.</string>
+    <!-- #965: entry point for account recovery on the sign-in screen -->
+    <string name="trouble_signing_in">Trouble signing in?</string>
 
     <!-- Account Registration strings -->
     <string name="register_title">Create Account</string>

@@ -6,6 +6,7 @@ import android.os.Handler
 import android.os.Looper
 import androidx.hilt.work.HiltWorkerFactory
 import androidx.work.Configuration
+import com.ethosprotocol.services.CrashReporter
 import com.ethosprotocol.utils.StartupPerformance
 import com.ethosprotocol.widget.VaultWidgetUpdateWorker
 import dagger.hilt.android.HiltAndroidApp
@@ -23,6 +24,7 @@ import javax.inject.Inject
 class EthosProtocolApplication : Application(), Configuration.Provider {
 
     @Inject lateinit var workerFactory: HiltWorkerFactory
+    @Inject lateinit var crashReporter: CrashReporter
 
     override val workManagerConfiguration: Configuration
         get() = Configuration.Builder()
@@ -31,6 +33,11 @@ class EthosProtocolApplication : Application(), Configuration.Provider {
 
     override fun onCreate() {
         super.onCreate()
+        // #963: Install the crash handler first so uncaught exceptions are captured
+        // from this point forward. CrashReporter.initialize chains the existing
+        // platform default handler, so the system still receives the exception after
+        // the local report is written.
+        crashReporter.initialize(this)
         StartupPerformance.markAppStart()
 
         // Configure Sentry event scrubbing and PII controls (#640) before crash

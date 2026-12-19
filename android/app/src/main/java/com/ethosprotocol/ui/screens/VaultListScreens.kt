@@ -42,6 +42,8 @@ import kotlinx.coroutines.withContext
 fun VaultListScreen(
     onVaultClick: (String) -> Unit,
     onDebugLogClick: (() -> Unit)? = null,
+    // #966: navigate to notification preferences from the top-bar settings action.
+    onNotificationPreferencesClick: (() -> Unit)? = null,
     vm: VaultViewModel = hiltViewModel()
 ) {
     TrackScreen("VaultList")
@@ -113,6 +115,10 @@ fun VaultListScreen(
                 // MainActivity's nav graph wires it in under BuildConfig.DEBUG).
                 onDebugLogClick?.let { onClick ->
                     IconButton(onClick = onClick) { Icon(Icons.Default.BugReport, stringResource(R.string.notification_log_title)) }
+                }
+                // #966: Settings entry — navigates to notification preferences.
+                onNotificationPreferencesClick?.let { onClick ->
+                    IconButton(onClick = onClick) { Icon(Icons.Default.Settings, "Notification preferences") }
                 }
                 IconButton(onClick = { showCreate = true }) { Icon(Icons.Default.Add, stringResource(R.string.vault_create_button)) }
             })

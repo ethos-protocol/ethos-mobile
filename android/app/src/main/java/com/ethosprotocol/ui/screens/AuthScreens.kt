@@ -37,12 +37,23 @@ fun AuthScreen(vm: AuthViewModel = hiltViewModel()) {
         )
     }
 
+    // #965: Show the account-recovery sheet when the user asks for it.
+    if (showRecovery) {
+        RecoverySheet(
+            state = state,
+            onSendCode = { username -> vm.sendRecoveryCode(username) },
+            onFinish = { code -> vm.finishRecovery(activity, code); showRecovery = false },
+            onDismiss = { showRecovery = false }
+        )
+    }
+
     AuthScreenContent(
         isLoading = state.isLoading,
         error = state.error,
         cooldownRemainingSeconds = state.cooldownRemainingSeconds,
         onSignIn = { vm.signIn(activity) },
-        onRegister = { showRegister = true }
+        onRegister = { showRegister = true },
+        onShowRecovery = { showRecovery = true }
     )
 }
 
@@ -56,7 +67,9 @@ fun AuthScreenContent(
     error: String?,
     cooldownRemainingSeconds: Int = 0,
     onSignIn: () -> Unit,
-    onRegister: () -> Unit
+    onRegister: () -> Unit,
+    // #965: callback to show the account-recovery sheet from the sign-in screen.
+    onShowRecovery: () -> Unit = {}
 ) {
     val focusRequester = remember { FocusRequester() }
     LaunchedEffect(Unit) { focusRequester.requestFocus() }
@@ -96,6 +109,8 @@ fun AuthScreenContent(
         }
         Spacer(Modifier.height(8.dp))
         TextButton(onClick = onRegister) { Text(stringResource(R.string.create_account)) }
+        // #965: Entry point for account recovery — sets showRecovery in the stateful parent.
+        TextButton(onClick = onShowRecovery) { Text(stringResource(R.string.trouble_signing_in)) }
     }
 }
 
