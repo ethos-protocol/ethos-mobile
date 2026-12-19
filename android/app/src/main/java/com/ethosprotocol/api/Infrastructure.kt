@@ -442,7 +442,18 @@ class OfflineCache @Inject constructor(@ApplicationContext private val context: 
                 CacheTelemetry.recordHit()
             }
         } else {
-            CacheTelemetry.recordMiss()
+            // #926: a file that exists but fails to decode (corrupt envelope) is otherwise
+            // indistinguishable from a genuine cache miss, so it was never deleted — every
+            // later read re-parses (and re-fails on) the same file forever, and it keeps
+            // counting toward evictIfNeeded()'s size cap. Delete it here, the same way
+            // invalidate() removes an entry, and record it separately from a real miss.
+            if (File(dir, fileName).exists()) {
+                File(dir, fileName).delete()
+                accessOrder.keys.remove(fileName)
+                CacheTelemetry.recordCorrupt()
+            } else {
+                CacheTelemetry.recordMiss()
+            }
         }
         return envelope
     }
@@ -514,27 +525,7 @@ class OfflineCache @Inject constructor(@ApplicationContext private val context: 
         const val DEFAULT_MAX_AGE_MS = 24L * 60 * 60 * 1000 // 24 hours
     }
 }
-
-/** Tracks offline-cache access statistics for debug/support diagnostics. */
-object CacheTelemetry {
-    private val _hits = java.util.concurrent.atomic.AtomicLong(0)
-    private val _misses = java.util.concurrent.atomic.AtomicLong(0)
-    private val _staleServed = java.util.concurrent.atomic.AtomicLong(0)
-    private val _bytesWritten = java.util.concurrent.atomic.AtomicLong(0)
-
-    val hits: Long get() = _hits.get()
-    val misses: Long get() = _misses.get()
-    val staleServed: Long get() = _staleServed.get()
-    val bytesWritten: Long get() = _bytesWritten.get()
-
-    fun recordHit() { _hits.incrementAndGet() }
-    fun recordMiss() { _misses.incrementAndGet() }
-    fun recordStaleServed() { _staleServed.incrementAndGet() }
-    fun recordWrite(bytes: Long) { _bytesWritten.addAndGet(bytes.coerceAtLeast(0L)) }
-
-    fun reset() { _hits.set(0); _misses.set(0); _staleServed.set(0); _bytesWritten.set(0) }
-
-    fun snapshot() = CacheTelemetrySnapshot(hits, misses, staleServed, bytesWritten)
-}
-
-data class CacheTelemetrySnapshot(val hits: Long, val misses: Long, val staleServed: Long, val bytesWritten: Long)
+// CacheTelemetry / CacheTelemetrySnapshot live in api/CacheTelemetry.kt — this file used to
+// carry its own duplicate copy (a pre-existing, unrelated redeclaration compile error from
+// the #530 architecture split), which was removed here while touching load()'s telemetry
+// calls for #926.

@@ -1,7 +1,9 @@
 package com.ethosprotocol.security
 
 import android.os.SystemClock
+import android.util.Log
 import kotlinx.coroutines.flow.MutableStateFlow
+import java.io.IOException
 
 /**
  * Singleton that tracks user activity and locks the session after a configurable
@@ -15,6 +17,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
  *   - Call [unlock] after the user re-authenticates (biometric / PIN).
  */
 object SessionLockManager {
+
+    private const val TAG = "SessionLockManager"
 
     enum class RefreshResult {
         SUCCESS,
@@ -107,8 +111,21 @@ object SessionLockManager {
         val handler = refreshHandler ?: return false
         val result = try {
             handler()
-        } catch (_: Exception) {
+        } catch (_: IOException) {
+            // #649: a genuine network failure — the handler's contract (see [refreshHandler])
+            // is to catch these itself and return TEMPORARY_FAILURE, but if one still escapes
+            // here, keep treating it the same way so the session stays unlocked and retries
+            // later instead of locking someone out just for being offline.
             RefreshResult.TEMPORARY_FAILURE
+        } catch (e: Exception) {
+            // #927: anything else escaping the handler is not a network condition — it's a
+            // programming error (NPE, bad deserialization, etc.) in the refresh path. Treating
+            // that the same as TEMPORARY_FAILURE left the session unlocked on every future
+            // attempt, since nothing ever flips isLocked back on. Log it (redacted — the
+            // message can carry request/response fragments) and fail closed instead.
+            Log.e(TAG, LogRedactor.redactString("Unexpected exception in refreshHandler: ${e.message ?: e.toString()}"))
+            isLocked.value = true
+            return false
         }
         when (result) {
             RefreshResult.SUCCESS -> {

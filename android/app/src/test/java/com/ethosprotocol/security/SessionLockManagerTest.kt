@@ -188,4 +188,36 @@ class SessionLockManagerTest {
         assertFalse(SessionLockManager.refreshToken())
         assertTrue("An explicit refresh rejection must lock the session", SessionLockManager.isLocked.value)
     }
+
+    // #927: a programming error in the refresh handler (anything that isn't the IOException
+    // that #649 already carves out above) must fail closed immediately rather than being
+    // treated as a retryable transient failure — nothing else in this class would ever flip
+    // isLocked back on, so treating it as TEMPORARY_FAILURE left the session unlocked forever.
+    // There is no retry-count mechanism in this class to drive to a limit: the fix is to lock
+    // on the very first such exception, which trivially satisfies "locks after the retry
+    // limit" since zero retries are permitted for a non-network failure.
+    @Test
+    fun testRefreshToken_unexpectedExceptionLocksSessionImmediately() {
+        SessionLockManager.refreshHandler = { throw NullPointerException("bug in refresh handler") }
+
+        assertFalse(SessionLockManager.refreshToken())
+        assertTrue(
+            "An unexpected (non-network) exception from the refresh handler must fail closed",
+            SessionLockManager.isLocked.value
+        )
+    }
+
+    @Test
+    fun testRefreshToken_unexpectedExceptionLocksOnEveryAttempt() {
+        SessionLockManager.refreshHandler = { throw IllegalStateException("bug in refresh handler") }
+
+        SessionLockManager.refreshToken()
+        SessionLockManager.unlock()
+        SessionLockManager.refreshToken()
+
+        assertTrue(
+            "A repeatedly-throwing handler must keep failing closed, not silently stay unlocked",
+            SessionLockManager.isLocked.value
+        )
+    }
 }

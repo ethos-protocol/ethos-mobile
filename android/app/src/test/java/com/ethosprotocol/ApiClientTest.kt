@@ -2,6 +2,7 @@ package com.ethosprotocol
 
 import com.ethosprotocol.api.ApiClient
 import com.ethosprotocol.api.ApiResult
+import com.ethosprotocol.api.CacheEnvelope
 import com.ethosprotocol.api.NetworkMonitor
 import com.ethosprotocol.api.OfflineCache
 import com.ethosprotocol.api.TokenProvider
@@ -67,6 +68,37 @@ class ApiClientTest {
 
         assertTrue(refreshWasCalled)
         verify { tokenProvider.setSession(AuthToken(token = "new-token", expiresAt = "2026-08-01T00:00:00Z")) }
+    }
+
+    // #925: offlineCache.load() does blocking file I/O + a JSON decode, so it must not run on
+    // whatever dispatcher the caller used to invoke get() (often Dispatchers.Main in
+    // production). There's no dispatcher-injection convention elsewhere in this codebase
+    // (Dispatchers.IO is used directly, e.g. PushTokenRegistrar), so this asserts the
+    // behavioral effect — the read actually happens on a different thread than the one that
+    // called getAppVersion() — rather than injecting a TestDispatcher for IO.
+    @Test
+    fun `offline cache read runs off the calling thread`() = runTest {
+        every { networkMonitor.isConnected } returns false
+        val callingThreadName = Thread.currentThread().name
+        var loadThreadName: String? = null
+        every { offlineCache.load(any()) } answers {
+            loadThreadName = Thread.currentThread().name
+            CacheEnvelope(timestamp = System.currentTimeMillis(), data = "{}")
+        }
+        val engine = MockEngine {
+            respond(content = "{}", status = HttpStatusCode.OK, headers = headersOf(HttpHeaders.ContentType, "application/json"))
+        }
+        val apiClient = ApiClient(tokenProvider, networkMonitor, offlineCache, "https://test", engine)
+
+        val result = apiClient.getAppVersion()
+
+        assertTrue("expected the cached response to be served", result is ApiResult.Success<*>)
+        assertNotNull("offlineCache.load should have been invoked", loadThreadName)
+        assertNotEquals(
+            "offline cache read ran on the calling thread instead of being dispatched to IO",
+            callingThreadName,
+            loadThreadName
+        )
     }
 
     @Test

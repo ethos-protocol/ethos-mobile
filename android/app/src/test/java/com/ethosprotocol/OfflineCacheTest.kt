@@ -1,13 +1,17 @@
 package com.ethosprotocol
 
 import android.content.Context
+import com.ethosprotocol.api.CacheTelemetry
 import com.ethosprotocol.api.OfflineCache
 import io.mockk.every
 import io.mockk.mockk
 import org.junit.Assert.*
+import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
+import java.io.File
+import java.security.MessageDigest
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 
@@ -16,10 +20,23 @@ class OfflineCacheTest {
     @get:Rule
     val tempFolder = TemporaryFolder()
 
+    @Before
+    fun resetTelemetry() {
+        CacheTelemetry.reset()
+    }
+
     private fun newCache(): OfflineCache {
         val context: Context = mockk()
         every { context.cacheDir } returns tempFolder.root
         return OfflineCache(context)
+    }
+
+    // Mirrors OfflineCache's own private String.sha256() exactly, so tests can locate the
+    // on-disk file for a given cache key without needing access to that private member.
+    private fun cacheFileFor(key: String): File {
+        val digest = MessageDigest.getInstance("SHA-256").digest(key.toByteArray())
+        val fileName = digest.joinToString("") { "%02x".format(it) }
+        return File(File(tempFolder.root, "ttl_offline"), fileName)
     }
 
     @Test
@@ -185,6 +202,51 @@ class OfflineCacheTest {
         cache.invalidate("/vaults")
 
         assertNull("cache should be removed after invalidation", cache.load("/vaults"))
+    }
+
+    // ── corrupt entries (#926) ──────────────────────────────────────────────
+
+    @Test
+    fun `corrupt entry is deleted after one read`() {
+        val cache = newCache()
+        val key = "/vaults"
+        cache.save(key, "{}")
+        val file = cacheFileFor(key)
+        assertTrue("fixture file should exist before corrupting it", file.exists())
+        file.writeText("not valid json at all")
+
+        val loaded = cache.load(key)
+
+        assertNull("corrupt entry should still report as a miss to the caller", loaded)
+        assertFalse("corrupt file should be deleted after the failed read", file.exists())
+    }
+
+    @Test
+    fun `corrupt entry is not re-parsed on a second read`() {
+        val cache = newCache()
+        val key = "/vaults"
+        cache.save(key, "{}")
+        cacheFileFor(key).writeText("not valid json at all")
+
+        cache.load(key) // first read deletes the corrupt file
+        val secondRead = cache.load(key) // second read: no file at all, plain miss
+
+        assertNull(secondRead)
+        assertEquals(1L, CacheTelemetry.corrupt)
+        assertEquals(1L, CacheTelemetry.misses)
+    }
+
+    @Test
+    fun `corrupt entry is recorded on a counter separate from a genuine miss`() {
+        val cache = newCache()
+        val key = "/vaults"
+        cache.save(key, "{}")
+        cacheFileFor(key).writeText("not valid json at all")
+
+        cache.load(key)
+
+        assertEquals(1L, CacheTelemetry.corrupt)
+        assertEquals(0L, CacheTelemetry.misses)
     }
 
     @Test

@@ -13,6 +13,7 @@ import com.ethosprotocol.models.PasskeyVerifyRequest
 import com.ethosprotocol.services.CredentialManagerFactory
 import com.ethosprotocol.services.PasskeyService
 import io.mockk.*
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.*
 import org.junit.Before
@@ -165,6 +166,26 @@ class PasskeyServiceTest {
         assertEquals("Forbidden", result.exceptionOrNull()?.message)
     }
 
+    // ── register: cancellation during the ceremony (#924) ──────────────────────
+
+    @Test
+    fun register_cancellationFromCredentialManager_propagatesRatherThanFailure() = runTest {
+        coEvery { mockApiClient.getChallenge() } returns ApiResult.Success(fakeChallenge)
+        coEvery { mockCredentialManager.createCredential(mockActivity, any()) } throws
+            CancellationException("screen left during passkey prompt")
+
+        var propagated: CancellationException? = null
+        try {
+            service.register(mockActivity, "alice")
+            fail("Expected CancellationException to propagate out of register(), not be wrapped in Result.failure")
+        } catch (e: CancellationException) {
+            propagated = e
+        }
+
+        assertNotNull(propagated)
+        coVerify(exactly = 0) { mockApiClient.registerPasskey(any()) }
+    }
+
     // ── register: no biometric hardware available (#210) ───────────────────────
 
     @Test
@@ -276,6 +297,28 @@ class PasskeyServiceTest {
         assertEquals("old-token", tokenProvider.token)
     }
 
+    // ── authenticate: cancellation during the ceremony (#924) ──────────────────
+
+    @Test
+    fun authenticate_cancellationFromCredentialManager_propagatesRatherThanFailure() = runTest {
+        tokenProvider.token = "old-token"
+        coEvery { mockApiClient.getChallenge() } returns ApiResult.Success(fakeChallenge)
+        coEvery { mockCredentialManager.getCredential(mockActivity, any<GetCredentialRequest>()) } throws
+            CancellationException("screen left during passkey prompt")
+
+        var propagated: CancellationException? = null
+        try {
+            service.authenticate(mockActivity)
+            fail("Expected CancellationException to propagate out of authenticate(), not be wrapped in Result.failure")
+        } catch (e: CancellationException) {
+            propagated = e
+        }
+
+        assertNotNull(propagated)
+        assertEquals("old-token", tokenProvider.token)
+        coVerify(exactly = 0) { mockApiClient.verifyPasskey(any()) }
+    }
+
     // ── recoverAccount (#211 — expired recovery token) ──────────────────────────
 
     @Test
@@ -323,6 +366,26 @@ class PasskeyServiceTest {
         val result = service.recoverAccount(mockActivity, "alice", "recovery-token-123")
 
         assertTrue("Expected failure", result.isFailure)
+        coVerify(exactly = 0) { mockApiClient.completeRecovery(any()) }
+    }
+
+    // ── recoverAccount: cancellation during the ceremony (#924) ────────────────
+
+    @Test
+    fun recoverAccount_cancellationFromCredentialManager_propagatesRatherThanFailure() = runTest {
+        coEvery { mockApiClient.getChallenge() } returns ApiResult.Success(fakeChallenge)
+        coEvery { mockCredentialManager.createCredential(mockActivity, any()) } throws
+            CancellationException("screen left during passkey prompt")
+
+        var propagated: CancellationException? = null
+        try {
+            service.recoverAccount(mockActivity, "alice", "recovery-token-123")
+            fail("Expected CancellationException to propagate out of recoverAccount(), not be wrapped in Result.failure")
+        } catch (e: CancellationException) {
+            propagated = e
+        }
+
+        assertNotNull(propagated)
         coVerify(exactly = 0) { mockApiClient.completeRecovery(any()) }
     }
 

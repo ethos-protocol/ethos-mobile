@@ -60,6 +60,23 @@ fun interface CredentialManagerFactory {
     fun create(activity: Activity): CredentialManager
 }
 
+/**
+ * Runs [block] and wraps its outcome as a [Result], except for [CancellationException],
+ * which is rethrown instead of being captured as [Result.failure] (#924). A user who leaves
+ * the screen mid-ceremony cancels the enclosing coroutine; letting that exception escape
+ * (rather than reporting it as a failed [Result]) keeps cancellation propagating normally and
+ * stops the caller from showing an error — or recording a diagnostics event — for a flow the
+ * user simply navigated away from.
+ */
+private suspend fun <T> runCatchingCancellable(block: suspend () -> T): Result<T> =
+    try {
+        Result.success(block())
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Throwable) {
+        Result.failure(e)
+    }
+
 @Singleton
 class PasskeyService @Inject constructor(
     private val apiClient: ApiClient,
@@ -104,7 +121,7 @@ class PasskeyService @Inject constructor(
         }
     }
 
-    suspend fun register(activity: Activity, username: String): Result<Unit> = runCatching {
+    suspend fun register(activity: Activity, username: String): Result<Unit> = runCatchingCancellable {
         requireBiometricEnrollment(activity)
         val normalizedUsername = UsernameValidator.sanitize(username)
         require(UsernameValidator.isValid(normalizedUsername)) { "Invalid username" }
@@ -132,11 +149,11 @@ class PasskeyService @Inject constructor(
         // biometric prompt) just to sign in with the passkey we just created.
         val authToken = requireSuccess(apiClient.registerPasskey(regReq))
         tokenProvider.setSession(authToken)
-    }.onFailure { if (it is CancellationException) throw it }
+    }
 
     // Links a freshly-created passkey to an existing account for a user who lost their
     // original device — the recovery token proves they completed initiateRecovery() first.
-    suspend fun recoverAccount(activity: Activity, username: String, recoveryToken: String): Result<Unit> = runCatching {
+    suspend fun recoverAccount(activity: Activity, username: String, recoveryToken: String): Result<Unit> = runCatchingCancellable {
         requireBiometricEnrollment(activity)
         val json = createPasskeyCredential(activity, username)
         val completeReq = RecoveryCompleteRequest(
@@ -146,7 +163,7 @@ class PasskeyService @Inject constructor(
             clientDataJson = json.getJSONObject("response").getString("clientDataJSON")
         )
         requireSuccess(apiClient.completeRecovery(completeReq))
-    }.onFailure { if (it is CancellationException) throw it }
+    }
 
     private suspend fun createPasskeyCredential(activity: Activity, username: String): JSONObject {
         val challenge = requireSuccess(apiClient.getChallenge())
@@ -162,7 +179,7 @@ class PasskeyService @Inject constructor(
         return JSONObject(resp.registrationResponseJson)
     }
 
-    suspend fun authenticate(activity: Activity): Result<Unit> = runCatching {
+    suspend fun authenticate(activity: Activity): Result<Unit> = runCatchingCancellable {
         requireBiometricEnrollment(activity)
         val challenge = requireSuccess(apiClient.getChallenge())
         val requestJson = JSONObject()
@@ -183,7 +200,7 @@ class PasskeyService @Inject constructor(
             signature = json.getJSONObject("response").getString("signature")
         )
         tokenProvider.setSession(requireSuccess(apiClient.verifyPasskey(verifyReq)))
-    }.onFailure { if (it is CancellationException) throw it }
+    }
 
     // Every CredentialManager failure previously collapsed into one generic message. Map the
     // subtypes that carry actionable meaning; anything else falls back to a generic retry prompt.
@@ -219,8 +236,15 @@ class PasskeyService @Inject constructor(
         return Base64.getEncoder().encodeToString(bytes)
     }
 
-    private fun <T> requireSuccess(result: ApiResult<T>): T = when (result) {
+    // Pre-existing bug unrelated to #924: this referenced a nonexistent `ApiResult.Failure`
+    // variant (the real sealed type only has Success/Error/NetworkUnavailable — see
+    // api/ApiClient.kt) and was `private` despite PasskeyServiceTest calling it directly.
+    // Both made this file fail to compile outright; fixed to match what every existing
+    // requireSuccess_* test already asserts (Error carries message+code, NetworkUnavailable
+    // maps to "No network connection").
+    internal fun <T> requireSuccess(result: ApiResult<T>): T = when (result) {
         is ApiResult.Success -> result.data
-        is ApiResult.Failure -> throw ApiCallFailedException(result.message)
+        is ApiResult.Error -> throw ApiCallFailedException(result.message, result.code)
+        ApiResult.NetworkUnavailable -> throw ApiCallFailedException("No network connection")
     }
 }

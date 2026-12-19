@@ -23,6 +23,7 @@ import io.ktor.http.*
 import io.ktor.serialization.kotlinx.json.*
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -266,7 +267,10 @@ class ApiClient(
     private suspend inline fun <reified T> get(path: String): ApiResult<T> {
         ensureFreshToken()
         if (!networkMonitor.isConnected) {
-            val cached = offlineCache.load(path)
+            // #925: OfflineCache.load() does File.readText() + a JSON decode — real blocking
+            // I/O — so it must not run on whatever dispatcher the calling ViewModel's scope
+            // happens to use (often Dispatchers.Main).
+            val cached = withContext(Dispatchers.IO) { offlineCache.load(path) }
             return if (cached != null) ApiResult.Success(Json.decodeFromString(cached.data), cachedAt = cached.timestamp)
             else ApiResult.NetworkUnavailable
         }
