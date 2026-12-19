@@ -1,6 +1,56 @@
 # ── Python / CI scripts ───────────────────────────────────────────────────────
 __pycache__/
 *.pyc
+<<<<<<< HEAD
+
+# Android build outputs
+android/.gradle/
+android/build/
+android/app/build/
+android/dependency-check-data/
+android/dependency-check-output.log
+
+# Android local configuration (never committed)
+android/local.properties
+
+# iOS build outputs
+ios/EthosProtocol/Xcode/
+ios/EthosProtocol/*.xcarchive/
+ios/EthosProtocol/EthosProtocol.xcarchive/
+
+# Xcode derived data and user-specific settings
+*.xcuserdata/
+xcuserdata/
+*.xcworkspace/xcuserdata/
+DerivedData/
+*.hmap
+*.ipa
+*.dSYM.zip
+
+# Swift Package Manager
+.build/
+.swiftpm/
+
+# Paparazzi screenshot test snapshots (generated; verified in CI, not stored in source)
+**/src/test/snapshots/images/
+**/src/test/snapshots/videos/
+
+# Gradle wrapper jar (fetched by CI; large binary)
+gradle/wrapper/gradle-wrapper.jar
+
+# IDE and OS files
+.idea/
+*.iml
+.DS_Store
+Thumbs.db
+
+# Environment / secrets (never committed)
+.env
+*.keystore
+*.jks
+google-services.json
+GoogleService-Info.plist
+=======
 *.pyo
 
 # ── macOS ─────────────────────────────────────────────────────────────────────
@@ -58,3 +108,4 @@ GoogleService-Info.plist
 .env
 .env.*
 secrets.properties
+>>>>>>> upstream/main

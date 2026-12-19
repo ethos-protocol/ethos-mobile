@@ -106,6 +106,16 @@ final class PendingCheckInStore {
         try queue.sync { try save([]) }
     }
 
+    // MARK: - Corrupt-file recovery
+
+    /// The URL where a corrupt queue file is moved before returning an empty queue.
+    /// Preserving the original bytes lets it be inspected for diagnostics without
+    /// blocking further check-in delivery.
+    var corruptFileURL: URL {
+        fileURL.deletingLastPathComponent()
+            .appendingPathComponent("pending_checkins.corrupt.json")
+    }
+
     // MARK: - Private helpers
 
     private func load() -> [PendingCheckIn] {
@@ -118,6 +128,16 @@ final class PendingCheckInStore {
         if let items = try? decoder.decode([PendingCheckIn].self, from: data) {
             lastLoadWasCorrupted = false
             return items
+        }
+        // The file exists but couldn't be decoded — move it aside so the original
+        // bytes are preserved for diagnostics while the queue starts fresh.
+        do {
+            // Remove any pre-existing corrupt backup before moving.
+            try? FileManager.default.removeItem(at: corruptFileURL)
+            try FileManager.default.moveItem(at: fileURL, to: corruptFileURL)
+            print("[PendingCheckInStore] Corrupt queue file moved to pending_checkins.corrupt.json — original bytes preserved")
+        } catch {
+            print("[PendingCheckInStore] Failed to move corrupt queue file: \(error)")
         }
         // The file exists but couldn't be decoded (e.g. captured mid-write by a process
         // termination). Surface this rather than silently treating it as "no pending

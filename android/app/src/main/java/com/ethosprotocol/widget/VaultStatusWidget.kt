@@ -316,9 +316,19 @@ class VaultWidgetUpdateWorker @AssistedInject constructor(
 ) : CoroutineWorker(context, params) {
 
     override suspend fun doWork(): Result {
+<<<<<<< HEAD
+        // Pick the active vault with the lowest ttlRemaining — the same
+        // "most urgent vault" selection that iOS TTLTimelineProvider uses
+        // (min(by:) on ttlRemaining). Using firstOrNull() would show a
+        // different vault than iOS for accounts with multiple vaults.
+        val vault = (apiClient.listVaults() as? ApiResult.Success)?.data
+            ?.filter { it.status is VaultStatus.active }
+            ?.minByOrNull { it.ttlRemaining ?: Long.MAX_VALUE }
+=======
         // #484: Power usage metric for this background wake-up, so battery drain from
         // widget refreshes is observable (e.g. via logcat/bug reports) instead of opaque.
         logBatterySnapshot()
+>>>>>>> upstream/main
 
         val result = apiClient.listVaults()
         if (result is ApiResult.Success) {

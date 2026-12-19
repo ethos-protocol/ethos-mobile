@@ -412,7 +412,7 @@ struct VaultRowView: View {
 struct StatusBadge: View {
     let status: Vault.VaultStatus
     var body: some View {
-        Text(status.rawValue.capitalized)
+        Text(statusLabel(status).capitalized)
             .font(.caption.bold())
             .lineLimit(1)
             .minimumScaleFactor(0.75)
@@ -427,6 +427,16 @@ struct StatusBadge: View {
         case .expired:  return .orange
         case .released: return .blue
         case .paused:   return .gray
+        case .unknown:  return .gray
+        }
+    }
+    private func statusLabel(_ status: Vault.VaultStatus) -> String {
+        switch status {
+        case .active:          return "active"
+        case .expired:         return "expired"
+        case .released:        return "released"
+        case .paused:          return "paused"
+        case .unknown(let s):  return s
         }
     }
 }

@@ -1,5 +1,30 @@
 name: iOS App Store Release
 
+<<<<<<< HEAD
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+defaults:
+  run:
+    working-directory: ios/EthosProtocol
+
+jobs:
+  release:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Select Xcode
+        run: sudo xcode-select -s /Applications/Xcode.app
+
+      - name: Show toolchain versions
+        run: |
+          xcodebuild -version
+          swift --version
+=======
 # Builds a signed Release build with fastlane (ios/EthosProtocol/fastlane/Fastfile),
 # uploads it to TestFlight for internal testers, and, only when requested AND
 # approved on the protected `app-store` environment, updates the App Store
@@ -178,10 +203,64 @@ jobs:
           # Gemfile, Gemfile.lock and .ruby-version live at the repo root
           # (shared with the Android release workflow).
           bundler-cache: true
+>>>>>>> upstream/main
 
       - name: Install XcodeGen
         run: brew install xcodegen
 
+<<<<<<< HEAD
+      - name: Generate Xcode project (XcodeGen)
+        run: |
+          mkdir -p Xcode
+          xcodegen generate --project Xcode
+
+      - name: Archive app
+        run: |
+          xcodebuild archive \
+            -project Xcode/EthosProtocol.xcodeproj \
+            -scheme EthosProtocol \
+            -configuration Release \
+            -archivePath EthosProtocol.xcarchive \
+            -skipMacroValidation \
+            CODE_SIGN_IDENTITY="" \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGNING_ALLOWED=NO
+
+      - name: Verify dSYM UUID coverage
+        run: |
+          DSYM_DIR="EthosProtocol.xcarchive/dSYMs"
+          if [ ! -d "$DSYM_DIR" ]; then
+            echo "ERROR: dSYMs directory not found at $DSYM_DIR"
+            exit 1
+          fi
+          DSYM_COUNT=$(find "$DSYM_DIR" -name "*.dSYM" -maxdepth 1 | wc -l | tr -d '[:space:]')
+          if [ "$DSYM_COUNT" -eq 0 ]; then
+            echo "ERROR: No .dSYM bundles found in $DSYM_DIR — archive may not have produced debug symbols."
+            exit 1
+          fi
+          echo "Found $DSYM_COUNT dSYM bundle(s) in $DSYM_DIR:"
+          find "$DSYM_DIR" -name "*.dSYM" -maxdepth 1
+          echo "dSYM UUID coverage check passed."
+
+      - name: Upload dSYMs to Sentry
+        env:
+          SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
+          SENTRY_ORG: ${{ secrets.SENTRY_ORG }}
+          SENTRY_PROJECT: ${{ secrets.SENTRY_PROJECT }}
+        run: |
+          curl -sL https://sentry.io/get-cli/ | SENTRY_CLI_VERSION="2.39.1" bash
+          sentry-cli upload-dif \
+            --org "$SENTRY_ORG" \
+            --project "$SENTRY_PROJECT" \
+            EthosProtocol.xcarchive/dSYMs/
+
+      - name: Upload dSYMs as CI artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ios-dsyms
+          path: ios/EthosProtocol/EthosProtocol.xcarchive/dSYMs/
+          if-no-files-found: error
+=======
       - name: Build and upload to TestFlight (fastlane ios beta)
         id: beta
         env:
@@ -327,3 +406,4 @@ jobs:
         run: |
           bundle exec fastlane ios app_store build_number:"$TESTFLIGHT_BUILD" \
             submit_for_review:"$SUBMIT" upload_metadata:"$METADATA" upload_screenshots:"$SCREENSHOTS"
+>>>>>>> upstream/main

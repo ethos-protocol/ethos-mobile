@@ -2094,3 +2094,103 @@ private final class ReplayRejectionURLProtocol: URLProtocol {
 
     override func stopLoading() {}
 }
+
+// MARK: - #953 PendingCheckInStore Tests
+
+final class PendingCheckInStoreTests: XCTestCase {
+
+    func test_corruptFile_isPreservedAfterNewCheckInQueued() throws {
+        // Write corrupt bytes to a temp file, hand it to the store, then insert a
+        // new check-in. The corrupt file must still exist alongside the new queue.
+        let dir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("PendingCheckInStoreTests-\(UUID())", isDirectory: true)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+
+        let queueURL = dir.appendingPathComponent("pending_checkins.json")
+        // Write intentionally corrupt JSON
+        try Data("not valid json {{{".utf8).write(to: queueURL)
+
+        let store = PendingCheckInStore(fileURL: queueURL)
+        // Trigger load (happens inside insert)
+        store.insert(PendingCheckIn(vaultId: "v1", queuedAt: Date()))
+
+        // The corrupt file must have been moved aside
+        let corruptURL = dir.appendingPathComponent("pending_checkins.corrupt.json")
+        XCTAssertTrue(FileManager.default.fileExists(atPath: corruptURL.path),
+                      "Corrupt queue file should be preserved as pending_checkins.corrupt.json")
+
+        // The corrupt file must contain the original invalid bytes
+        let preserved = try Data(contentsOf: corruptURL)
+        XCTAssertEqual(preserved, Data("not valid json {{{".utf8))
+
+        // The new queue file must contain only the newly inserted item
+        XCTAssertEqual(store.getAll().count, 1)
+        XCTAssertEqual(store.getAll().first?.vaultId, "v1")
+    }
+}
+
+// MARK: - #954 VaultStatus Unknown Decoding Tests
+
+extension VaultModelTests {
+
+    func test_vaultDecoding_unknownStatus_doesNotFailDecoding() throws {
+        let json = """
+        {
+          "id": "vault-future",
+          "owner": "GABC",
+          "beneficiary": "GXYZ",
+          "balance": 10000000,
+          "check_in_interval": 2592000,
+          "last_check_in": "2026-04-01T00:00:00Z",
+          "ttl_remaining": 86400,
+          "status": "frozen"
+        }
+        """.data(using: .utf8)!
+        let decoder = JSONDecoder()
+        decoder.keyDecodingStrategy = .convertFromSnakeCase
+        decoder.dateDecodingStrategy = .iso8601
+        let vault = try decoder.decode(Vault.self, from: json)
+        if case .unknown(let s) = vault.status {
+            XCTAssertEqual(s, "frozen")
+        } else {
+            XCTFail("Expected .unknown(\"frozen\"), got \(vault.status)")
+        }
+        XCTAssertTrue(vault.status.isReadOnly)
+    }
+
+    func test_vaultDecoding_unknownStatus_vaultPageSucceeds() throws {
+        // A list with one known and one unknown status must decode fully, not fail.
+        let json = """
+        {
+          "vaults": [
+            {
+              "id": "v1", "owner": "GA", "beneficiary": "GB",
+              "balance": 1000000, "check_in_interval": 86400,
+              "last_check_in": "2026-04-01T00:00:00Z",
+              "status": "active"
+            },
+            {
+              "id": "v2", "owner": "GA", "beneficiary": "GB",
+              "balance": 2000000, "check_in_interval": 86400,
+              "last_check_in": "2026-04-01T00:00:00Z",
+              "status": "frozen"
+            }
+          ],
+          "next_cursor": null,
+          "has_more": false
+        }
+        """.data(using: .utf8)!
+        let decoder = JSONDecoder()
+        decoder.keyDecodingStrategy = .convertFromSnakeCase
+        decoder.dateDecodingStrategy = .iso8601
+        let page = try decoder.decode(VaultPage.self, from: json)
+        XCTAssertEqual(page.vaults.count, 2)
+        XCTAssertEqual(page.vaults[0].status, .active)
+        if case .unknown(let s) = page.vaults[1].status {
+            XCTAssertEqual(s, "frozen")
+        } else {
+            XCTFail("Expected .unknown")
+        }
+    }
+}
