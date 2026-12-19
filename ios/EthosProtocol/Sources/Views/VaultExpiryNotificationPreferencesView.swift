@@ -4,12 +4,17 @@ import SwiftUI
 /// Allows users to customize when they want to be notified before vault expiry.
 struct VaultNotificationPreferencesView: View {
     let vaultID: String
+    /// The current vault, if available, used to reschedule expiry notifications with the
+    /// correct remaining TTL when the user saves changes (#972). Nil is accepted for callers
+    /// that don't have the vault handy — the service will remove and re-add with TTL = 0.
+    var currentVault: Vault? = nil
     @Environment(\.dismiss) private var dismiss
     @State private var preferences: VaultNotificationPreferences
     @State private var hasChanges = false
 
-    init(vaultID: String) {
+    init(vaultID: String, currentVault: Vault? = nil) {
         self.vaultID = vaultID
+        self.currentVault = currentVault
         self._preferences = State(initialValue: VaultNotificationPreferences.load(for: vaultID))
     }
 
@@ -68,6 +73,9 @@ struct VaultNotificationPreferencesView: View {
             ToolbarItem(placement: .topBarTrailing) {
                 Button("Done") {
                     preferences.save()
+                    // Reschedule expiry notifications to reflect the updated intervals (#972).
+                    VaultExpiryNotificationService.shared.updateNotificationsIfNeeded(
+                        vaultID: vaultID, currentVault: currentVault)
                     dismiss()
                 }
                 .fontWeight(.semibold)

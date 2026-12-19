@@ -196,6 +196,10 @@ struct TwoFactorVerifyView: View {
                 let response = try await APIClient.shared.verify2FA(vaultID: vaultID, otp: otp, trustDevice: trustDevice)
                 rateLimiter.reset()   // #119
 
+                // #974: Clear the server-side pending 2FA session now that verification
+                // succeeded — best-effort, so a failure here does not block the success path.
+                Task { try? await APIClient.shared.clear2FASession(vaultID: vaultID) }
+
                 // #226: Persist trust token if server issued one.
                 if trustDevice, let token = response.deviceTrustToken, let expiry = response.expiresAt {
                     KeychainService.shared.saveTrustToken(token, vaultID: vaultID, expiresAt: expiry)

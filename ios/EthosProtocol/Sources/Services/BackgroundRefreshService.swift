@@ -56,10 +56,16 @@ final class BackgroundRefreshService {
         }
     }
 
+    // Injected for testing: returns the most urgent TTL across the current vault list.
+    // Defaults to nil (unknown), which causes computeBackgroundRefreshInterval to fall
+    // back to 15 minutes (the same conservative default as the widget).
+    var mostUrgentTTLProvider: (() -> UInt64?)? = nil
+
     func scheduleAppRefresh() {
         scheduleAppRefreshCallCount += 1
         let request = BGAppRefreshTaskRequest(identifier: Self.taskIdentifier)
-        request.earliestBeginDate = Date(timeIntervalSinceNow: 3_600) // poll every hour
+        let interval = computeBackgroundRefreshInterval(ttlRemainingSecs: mostUrgentTTLProvider?())
+        request.earliestBeginDate = Date(timeIntervalSinceNow: interval)
         do {
             try BGTaskScheduler.shared.submit(request)
         } catch {
@@ -72,7 +78,7 @@ final class BackgroundRefreshService {
             PerformanceMonitor.shared.recordBackgroundSubmitFailure(code: code)
         }
         // #204: lets a multi-day Console.app trace compare requested vs. observed cadence.
-        Self.log.log("scheduled: earliestBeginDate=+3600s")
+        os_log(.info, log: Self.log, "scheduled: earliestBeginDate=+%.0fs", interval)
     }
 
     /// Cancels the pending BGAppRefreshTaskRequest (used on sign-out, so a stale

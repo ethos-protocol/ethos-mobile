@@ -7,6 +7,8 @@ struct LockScreenView: View {
     @State private var showPINInput = false
     @State private var pinInput = ""
     @State private var pinError: String?
+    /// True when the last biometric attempt reported that no biometric is enrolled (#971).
+    @State private var biometricNotEnrolled = false
 
     var body: some View {
         ZStack {
@@ -32,12 +34,22 @@ struct LockScreenView: View {
             if let error {
                 Text(error).foregroundStyle(.red).font(.caption).multilineTextAlignment(.center)
             }
-            Button(action: attemptBiometricUnlock) {
-                Label(isUnlocking ? "Unlocking…" : "Unlock", systemImage: "faceid")
-                    .frame(maxWidth: .infinity)
+            // #971: when no biometric is enrolled, offer a shortcut to system Settings
+            // instead of a retry button that would just fail again.
+            if biometricNotEnrolled {
+                Button(action: { BiometricService.shared.openEnrollmentSettings() }) {
+                    Label("Set Up Face ID / Touch ID", systemImage: "faceid")
+                        .frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.borderedProminent)
+            } else {
+                Button(action: attemptBiometricUnlock) {
+                    Label(isUnlocking ? "Unlocking…" : "Unlock", systemImage: "faceid")
+                        .frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.borderedProminent)
+                .disabled(isUnlocking)
             }
-            .buttonStyle(.borderedProminent)
-            .disabled(isUnlocking)
             if PINAuthenticationService.shared.isPINSetup() {
                 Button(action: { showPINInput = true }) {
                     Text("Use PIN Instead")
@@ -86,11 +98,18 @@ struct LockScreenView: View {
         guard !isUnlocking else { return }
         isUnlocking = true
         error = nil
+        biometricNotEnrolled = false
         Task {
             do {
                 try await BiometricService.shared.authenticate(reason: "Unlock Ethos-Protocol")
                 HapticFeedbackService.shared.success()
                 authStore.isLocked = false
+            } catch BiometricService.BiometricError.notEnrolled {
+                // #971: surface a path to system Settings rather than a retry that
+                // would fail again.
+                HapticFeedbackService.shared.error()
+                self.error = BiometricService.BiometricError.notEnrolled.errorDescription
+                biometricNotEnrolled = true
             } catch {
                 HapticFeedbackService.shared.error()
                 self.error = error.localizedDescription

@@ -325,12 +325,16 @@ final class VaultStore: ObservableObject {
                                                        eventType: "vault_expired", vaultID: expiredVaultID)
                 // Remove the vault from Spotlight — it's no longer active (#440).
                 SpotlightService.shared.revoke(vaultID: expiredVaultID)
+                // Cancel pending expiry notifications — the vault is gone (#972).
+                VaultExpiryNotificationService.shared.removeVaultExpiryNotifications(for: expiredVaultID)
                 Task { await self.load() }
             case .vaultReleased(let releasedVaultID, _, _):
                 NotificationDeliveryLog.shared.record(kind: .delivered, source: .websocket,
                                                        eventType: "vault_released", vaultID: releasedVaultID)
                 // Remove the vault from Spotlight — it's no longer active (#440).
                 SpotlightService.shared.revoke(vaultID: releasedVaultID)
+                // Cancel pending expiry notifications — the vault is gone (#972).
+                VaultExpiryNotificationService.shared.removeVaultExpiryNotifications(for: releasedVaultID)
                 Task { await self.load() }
             case .ping:
                 // Server keepalive — no state change.
@@ -377,7 +381,12 @@ final class VaultStore: ObservableObject {
 
     private func scheduleReminders() {
         for vault in vaults {
-            guard vault.status == .active, let ttl = vault.ttlRemaining else { continue }
+            guard vault.status == .active, let ttl = vault.ttlRemaining else {
+                // Vault is inactive (expired, released, etc.) — cancel any pending
+                // expiry notifications (#972).
+                VaultExpiryNotificationService.shared.removeVaultExpiryNotifications(for: vault.id)
+                continue
+            }
             NotificationService.shared.scheduleCheckInReminder(
                 vaultID: vault.id, vaultName: vault.id, ttlRemaining: ttl,
                 checkInInterval: vault.checkInInterval)
