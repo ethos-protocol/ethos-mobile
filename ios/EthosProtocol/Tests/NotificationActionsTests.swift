@@ -77,11 +77,11 @@ final class NotificationActionsTests: XCTestCase {
         wait(for: [expectation], timeout: 2.0)
     }
 
-    func testCheckInReminderNotification() {
+    func testCheckInReminderNotification() async {
         let vaultID = "GTEST123456789"
         let ttlRemaining: UInt64 = 43_200 // 12 hours
 
-        notificationService.scheduleCheckInReminder(
+        await notificationService.scheduleCheckInReminder(
             vaultID: vaultID,
             vaultName: vaultID,
             ttlRemaining: ttlRemaining,

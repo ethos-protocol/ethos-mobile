@@ -10,7 +10,11 @@ final class VaultExpiryNotificationService {
 
     /// Schedules vault expiry notifications based on the vault's custom preferences.
     /// If custom preferences don't exist, defaults to notifying 1 day before expiry.
-    func scheduleVaultExpiryNotifications(vaultID: String, vaultName: String, ttlRemaining: UInt64) {
+    ///
+    /// #942: builds the candidate requests here, then hands them to
+    /// `NotificationCapScheduler` so they're added (or dropped) relative to the
+    /// *global* pending-notification cap, not just this vault's own requests.
+    func scheduleVaultExpiryNotifications(vaultID: String, vaultName: String, ttlRemaining: UInt64) async {
         let center = UNUserNotificationCenter.current()
 
         // Remove any previously scheduled expiry notifications for this vault
@@ -19,6 +23,7 @@ final class VaultExpiryNotificationService {
         guard ttlRemaining > 0 else { return }
 
         let prefs = VaultNotificationPreferences.load(for: vaultID)
+        var candidates: [NotificationCapScheduler.Candidate] = []
 
         for (index, days) in prefs.notificationDays.enumerated() {
             let secondsBefore = UInt64(days * 86_400)
@@ -50,9 +55,12 @@ final class VaultExpiryNotificationService {
             let requestID = "vault-expiry-\(vaultID)-\(index)"
             let request = UNNotificationRequest(identifier: requestID, content: content, trigger: trigger)
 
-            center.add(request)
-            NotificationDeliveryLog.shared.record(kind: .scheduled, source: .local, eventType: "vault_expiry_\(days)d", vaultID: vaultID)
+            candidates.append(
+                NotificationCapScheduler.Candidate(
+                    request: request, eventType: "vault_expiry_\(days)d", vaultID: vaultID))
         }
+
+        await NotificationCapScheduler.shared.schedule(candidates, center: center)
     }
 
     /// Removes all scheduled notifications for a vault.
@@ -63,9 +71,9 @@ final class VaultExpiryNotificationService {
 
     /// Updates notifications when vault preferences change.
     /// Call this after the user changes notification preferences for a vault.
-    func updateNotificationsIfNeeded(vaultID: String, currentVault: Vault?) {
+    func updateNotificationsIfNeeded(vaultID: String, currentVault: Vault?) async {
         if let vault = currentVault {
-            scheduleVaultExpiryNotifications(vaultID: vaultID, vaultName: truncatedVaultID(vaultID), ttlRemaining: vault.ttlRemaining ?? 0)
+            await scheduleVaultExpiryNotifications(vaultID: vaultID, vaultName: truncatedVaultID(vaultID), ttlRemaining: vault.ttlRemaining ?? 0)
         }
     }
 

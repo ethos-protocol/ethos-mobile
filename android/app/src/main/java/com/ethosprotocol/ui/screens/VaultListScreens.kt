@@ -42,6 +42,7 @@ import kotlinx.coroutines.withContext
 fun VaultListScreen(
     onVaultClick: (String) -> Unit,
     onDebugLogClick: (() -> Unit)? = null,
+    onDebugInfoClick: (() -> Unit)? = null,
     vm: VaultViewModel = hiltViewModel()
 ) {
     TrackScreen("VaultList")
@@ -113,6 +114,12 @@ fun VaultListScreen(
                 // MainActivity's nav graph wires it in under BuildConfig.DEBUG).
                 onDebugLogClick?.let { onClick ->
                     IconButton(onClick = onClick) { Icon(Icons.Default.BugReport, stringResource(R.string.notification_log_title)) }
+                }
+                // #941: debug/QA-only entry to the app info screen — never shown in a
+                // release build (onDebugInfoClick is only non-null when MainActivity's
+                // nav graph wires it in under BuildConfig.DEBUG).
+                onDebugInfoClick?.let { onClick ->
+                    IconButton(onClick = onClick) { Icon(Icons.Default.Info, stringResource(R.string.debug_info_title)) }
                 }
                 IconButton(onClick = { showCreate = true }) { Icon(Icons.Default.Add, stringResource(R.string.vault_create_button)) }
             })

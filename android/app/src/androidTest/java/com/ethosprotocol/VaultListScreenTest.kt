@@ -32,6 +32,25 @@ class VaultListScreenTest {
         composeRule.onNodeWithContentDescription("Create vault").assertIsDisplayed()
     }
 
+    // ── #941 Debug info entry point ──────────────────────────────────────────
+
+    @Test
+    fun debugInfoAction_absentByDefault() {
+        composeRule.setContent { VaultListScreen(onVaultClick = {}) }
+        composeRule.onNodeWithContentDescription("Debug Info").assertDoesNotExist()
+    }
+
+    @Test
+    fun debugInfoAction_whenProvided_isDisplayedAndInvokesCallback() {
+        var clicked = false
+        composeRule.setContent {
+            VaultListScreen(onVaultClick = {}, onDebugInfoClick = { clicked = true })
+        }
+
+        composeRule.onNodeWithContentDescription("Debug Info").assertIsDisplayed().performClick()
+        assert(clicked) { "onDebugInfoClick must fire when the debug-only action is tapped" }
+    }
+
     // ── #214 Last-remaining-passkey sign-out warning ─────────────────────────
 
     @Test

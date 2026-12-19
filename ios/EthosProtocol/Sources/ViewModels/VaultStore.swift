@@ -117,12 +117,12 @@ final class VaultStore: ObservableObject {
                     self.error = ErrorPresentation(message: message)
                     DuplicateVaultLogger.shared.logDeduplication(count: duplicateCount)
                 }
-                scheduleReminders()
                 // Donate all active vaults to Spotlight so users can find them from
                 // the home screen without opening the app (#440).
                 let activeVaults = dedupedVaults.filter { $0.status == .active }
                 SpotlightService.shared.donateAll(vaults: activeVaults)
             }
+            if !Task.isCancelled { await scheduleReminders() }
         } catch APIError.networkUnavailable {
             // Vaults already populated from offline cache via APIClient
             ifNotCancelled { vaultsCacheAge = APIClient.shared.vaultsCacheAge() }
@@ -172,8 +172,8 @@ final class VaultStore: ObservableObject {
                     self.error = ErrorPresentation(message: message)
                     DuplicateVaultLogger.shared.logDeduplication(count: duplicateCount)
                 }
-                scheduleReminders()
             }
+            if !Task.isCancelled { await scheduleReminders() }
         } catch APIError.networkUnavailable {
             // Served from offline cache — keep whatever is already in `vaults`.
         } catch {
@@ -375,13 +375,16 @@ final class VaultStore: ObservableObject {
         return (deduplicated, duplicateCount)
     }
 
-    private func scheduleReminders() {
+    // #942: awaited sequentially (not a TaskGroup) so NotificationCapScheduler sees
+    // each vault's requests one at a time — the most recently scheduled vault in
+    // this loop is never unfairly evicted by a same-batch sibling still in flight.
+    private func scheduleReminders() async {
         for vault in vaults {
             guard vault.status == .active, let ttl = vault.ttlRemaining else { continue }
-            NotificationService.shared.scheduleCheckInReminder(
+            await NotificationService.shared.scheduleCheckInReminder(
                 vaultID: vault.id, vaultName: vault.id, ttlRemaining: ttl,
                 checkInInterval: vault.checkInInterval)
-            VaultExpiryNotificationService.shared.scheduleVaultExpiryNotifications(
+            await VaultExpiryNotificationService.shared.scheduleVaultExpiryNotifications(
                 vaultID: vault.id, vaultName: vault.id, ttlRemaining: ttl)
         }
     }

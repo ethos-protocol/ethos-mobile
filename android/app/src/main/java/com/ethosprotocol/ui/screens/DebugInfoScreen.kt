@@ -14,31 +14,35 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
+import androidx.hilt.navigation.compose.hiltViewModel
 import com.ethosprotocol.BuildConfig
 import com.ethosprotocol.api.CacheTelemetry
 import com.ethosprotocol.api.NetworkMonitor
 import com.ethosprotocol.security.LogRedactor
 import com.ethosprotocol.services.PendingActionSyncWorker
 import com.ethosprotocol.services.SensitiveClipboard
+import com.ethosprotocol.ui.DebugInfoViewModel
 import com.ethosprotocol.utils.StartupPerformance
 import kotlinx.coroutines.flow.map
 
 /**
- * #427 — Debug info screen, shown by long-pressing the app version label in settings.
+ * #427 / #941 — Debug info screen.
  *
  * Shows: app version/build, API endpoint, network status, offline-cache hit rate,
  * last sync diagnostics, and cold-start time. A copy-to-clipboard button captures
  * everything as plain text for attaching to bug reports.
  *
- * Only visible in DEBUG builds or when explicitly triggered — no UI entry point
- * ships in release outside of the long-press gesture on the version label.
+ * Reached from [com.ethosprotocol.ui.screens.VaultListScreen]'s debug-only toolbar
+ * action (see `onDebugInfoClick`), wired in [com.ethosprotocol.ui.MainActivity]'s nav
+ * graph only under [BuildConfig.DEBUG] — no entry point exists in a release build.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun DebugInfoScreen(
-    networkMonitor: NetworkMonitor,
     onDismiss: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    vm: DebugInfoViewModel = hiltViewModel(),
+    networkMonitor: NetworkMonitor = vm.networkMonitor
 ) {
     val context = LocalContext.current
     val isOnline by networkMonitor.connectivityFlow

@@ -135,6 +135,9 @@
     <string name="twofa_phone_label">Phone number</string>
     <string name="twofa_code_hint">6-digit code</string>
 
+    <!-- Debug strings -->
+    <string name="debug_info_title">Debug Info</string>
+
     <!-- Notification strings -->
     <string name="notification_log_title">Notification Log</string>
     <string name="notification_log_empty">No notification events logged yet.</string>

@@ -20,7 +20,11 @@ struct NotificationDeliveryEvent: Codable, Equatable, Identifiable {
     // snooze); `completed` is recorded separately only once the action a tap
     // triggered actually succeeds (e.g. the check-in API call), so tap rate and
     // completion rate are distinguishable.
-    enum Kind: String, Codable { case scheduled, delivered, suppressed, tapped, dismissed, completed }
+    // #942: `failed` covers a request that errored from `UNUserNotificationCenter.add`
+    // or was dropped before ever being added because the pending-notification cap
+    // (`NotificationCapScheduler`) had no room left for it — distinct from `scheduled`,
+    // which now only records a request actually accepted by the system.
+    enum Kind: String, Codable { case scheduled, delivered, suppressed, tapped, dismissed, completed, failed }
     enum Source: String, Codable { case local, push, websocket }
 
     var id = UUID()

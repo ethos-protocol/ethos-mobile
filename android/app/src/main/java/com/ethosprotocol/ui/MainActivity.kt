@@ -35,6 +35,7 @@ import com.ethosprotocol.services.VaultDeepLink
 import com.ethosprotocol.services.VaultDeepLinkParser
 import com.ethosprotocol.ui.screens.AuthScreen
 import com.ethosprotocol.ui.screens.BeneficiaryAcceptanceScreen
+import com.ethosprotocol.ui.screens.DebugInfoScreen
 import com.ethosprotocol.ui.screens.DepositScreen
 import com.ethosprotocol.ui.screens.NotificationDebugScreen
 import com.ethosprotocol.ui.screens.VaultDeepLinkScreen
@@ -254,12 +255,18 @@ private fun AppNavigation(
                     onVaultClick = { /* navigate to detail */ },
                     onDebugLogClick = if (BuildConfig.DEBUG) {
                         { navController.navigate("debug/notifications") }
+                    } else null,
+                    onDebugInfoClick = if (BuildConfig.DEBUG) {
+                        { navController.navigate("debug/info") }
                     } else null
                 )
             }
             if (BuildConfig.DEBUG) {
                 composable("debug/notifications") {
                     NotificationDebugScreen(onBack = { navController.popBackStack() })
+                }
+                composable("debug/info") {
+                    DebugInfoScreen(onDismiss = { navController.popBackStack() })
                 }
             }
             composable("accept/{vaultId}/{token}") { backStack ->

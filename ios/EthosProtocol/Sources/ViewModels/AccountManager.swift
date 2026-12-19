@@ -110,6 +110,17 @@ final class AccountManager: ObservableObject {
             activeAccountId = nil
             UserDefaults.standard.removeObject(forKey: Self.activeAccountDefaultsKey)
         }
+        // #943: PendingCheckInStore/PendingActionStore carry no account identifier at all
+        // (just a vault ID), so a check-in queued while `accountId` was previously active
+        // but not yet synced cannot be told apart from one belonging to whichever account
+        // stays active after this removal. Clearing the whole queue here is imprecise — it
+        // can drop a still-active account's own legitimately queued, not-yet-synced items —
+        // but the alternative (leaving it in place) risks silently sending a removed
+        // account's queued check-in under a different account's token, which is the exact
+        // cross-account leak this issue exists to close. A dropped queued check-in is just
+        // something the user retries; a misattributed one is not.
+        try? PendingCheckInStore.shared.deleteAll()
+        try? PendingActionStore.shared.deleteAll()
     }
 
     private func persistAccounts() {

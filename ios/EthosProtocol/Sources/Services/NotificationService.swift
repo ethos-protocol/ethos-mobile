@@ -77,7 +77,11 @@ final class NotificationService: NSObject, UNUserNotificationCenterDelegate {
     // For short intervals (< 24h), schedules two reminders: one at 10% of interval,
     // and another closer to expiry. For longer intervals, schedules one reminder
     // at 10% of interval (capped at 24h).
-    func scheduleCheckInReminder(vaultID: String, vaultName: String, ttlRemaining: UInt64, checkInInterval: UInt64) {
+    //
+    // #942: candidates are built here, then routed through NotificationCapScheduler
+    // (shared with VaultExpiryNotificationService) so they're added relative to the
+    // global pending-notification cap.
+    func scheduleCheckInReminder(vaultID: String, vaultName: String, ttlRemaining: UInt64, checkInInterval: UInt64) async {
         let center = UNUserNotificationCenter.current()
         center.removePendingNotificationRequests(withIdentifiers: ["checkin-primary-\(vaultID)", "checkin-secondary-\(vaultID)"])
 
@@ -105,8 +109,9 @@ final class NotificationService: NSObject, UNUserNotificationCenterDelegate {
 
         let primaryTrigger = UNTimeIntervalNotificationTrigger(timeInterval: TimeInterval(primaryFireIn), repeats: false)
         let primaryRequest = UNNotificationRequest(identifier: "checkin-primary-\(vaultID)", content: primaryContent, trigger: primaryTrigger)
-        center.add(primaryRequest)
-        NotificationDeliveryLog.shared.record(kind: .scheduled, source: .local, eventType: "check_in_reminder", vaultID: vaultID)
+        var candidates = [
+            NotificationCapScheduler.Candidate(request: primaryRequest, eventType: "check_in_reminder", vaultID: vaultID)
+        ]
 
         // Secondary reminder for short intervals
         if hasSecondaryReminder && secondaryFireIn > primaryFireIn {
@@ -120,9 +125,11 @@ final class NotificationService: NSObject, UNUserNotificationCenterDelegate {
 
             let secondaryTrigger = UNTimeIntervalNotificationTrigger(timeInterval: TimeInterval(secondaryFireIn), repeats: false)
             let secondaryRequest = UNNotificationRequest(identifier: "checkin-secondary-\(vaultID)", content: secondaryContent, trigger: secondaryTrigger)
-            center.add(secondaryRequest)
-            NotificationDeliveryLog.shared.record(kind: .scheduled, source: .local, eventType: "check_in_reminder_urgent", vaultID: vaultID)
+            candidates.append(
+                NotificationCapScheduler.Candidate(request: secondaryRequest, eventType: "check_in_reminder_urgent", vaultID: vaultID))
         }
+
+        await NotificationCapScheduler.shared.schedule(candidates, center: center)
     }
 
     /// Truncated vault ID for notification display — enough to distinguish

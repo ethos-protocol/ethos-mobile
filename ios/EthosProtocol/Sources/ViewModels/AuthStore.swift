@@ -133,6 +133,18 @@ final class AuthStore: ObservableObject {
         // Ties into #10: a subsequent user signing in on the same device must never be served
         // the previous user's cached vault data while offline.
         OfflineCache.shared.clearAll()
+        // #943: PendingCheckInStore/PendingActionStore are global, unkeyed-by-account queues —
+        // a check-in queued offline under this account and not yet synced would otherwise be
+        // flushed under the next account's token once it signs in. Android already clears its
+        // equivalent queues on sign-out (AuthViewModel.signOut); this brings iOS in line.
+        try? PendingCheckInStore.shared.deleteAll()
+        try? PendingActionStore.shared.deleteAll()
+        // Closed #10 also asked for pending local notifications and background tasks to be
+        // cleared at sign-out — neither was done until now. Vault-expiry/check-in reminders
+        // scheduled for this account must not keep firing (with this account's vault IDs in
+        // their body text) after a different account has signed in on this device.
+        NotificationService.shared.removeAllPendingNotifications()
+        BackgroundRefreshService.shared.cancelScheduledRefresh()
         isAuthenticated = false
         isLocked = false
         backgroundedAt = nil

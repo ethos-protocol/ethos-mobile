@@ -38,6 +38,25 @@ final class AuthStoreSignOutCacheTests: XCTestCase {
         XCTAssertFalse(store.isAuthenticated)
     }
 
+    // #943: a check-in queued offline under this account must not survive into the
+    // next account's session and get flushed under its token.
+    func test_signOut_clearsQueuedCheckIn() async {
+        let vaultId = "signout-queued-checkin-\(UUID().uuidString)"
+        try? PendingCheckInStore.shared.insert(
+            PendingCheckIn(vaultId: vaultId, queuedAt: Date(), idempotencyKey: UUID().uuidString))
+        XCTAssertTrue(PendingCheckInStore.shared.getAll().contains { $0.vaultId == vaultId },
+                      "precondition: queued check-in should be present before sign-out")
+
+        let store = AuthStore()
+        store.unregisterPushToken = { _ in }
+        store.isAuthenticated = true
+
+        await store.signOut()
+
+        XCTAssertFalse(PendingCheckInStore.shared.getAll().contains { $0.vaultId == vaultId },
+                       "AuthStore.signOut() must clear queued check-ins so they are never sent under the next account's token")
+    }
+
     func test_signOut_cancelsPendingTokenRefresh() async {
         let store = AuthStore()
         store.unregisterPushToken = { _ in }

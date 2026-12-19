@@ -229,64 +229,54 @@ final class NotificationServiceHostedTests: XCTestCase {
         )
     }
 
-    func test_scheduleCheckInReminder_1DayInterval_schedulesWithScaledLeadTime() {
-        XCTAssertNoThrow(
-            NotificationService.shared.scheduleCheckInReminder(
-                vaultID: "1day-vault",
-                vaultName: "Test",
-                ttlRemaining: 172_800,
-                checkInInterval: 86_400
-            )
+    func test_scheduleCheckInReminder_1DayInterval_schedulesWithScaledLeadTime() async {
+        await NotificationService.shared.scheduleCheckInReminder(
+            vaultID: "1day-vault",
+            vaultName: "Test",
+            ttlRemaining: 172_800,
+            checkInInterval: 86_400
         )
     }
 
-    func test_scheduleCheckInReminder_7DayInterval_schedulesWithScaledLeadTime() {
-        XCTAssertNoThrow(
-            NotificationService.shared.scheduleCheckInReminder(
-                vaultID: "7day-vault",
-                vaultName: "Test",
-                ttlRemaining: 1_209_600,
-                checkInInterval: 604_800
-            )
+    func test_scheduleCheckInReminder_7DayInterval_schedulesWithScaledLeadTime() async {
+        await NotificationService.shared.scheduleCheckInReminder(
+            vaultID: "7day-vault",
+            vaultName: "Test",
+            ttlRemaining: 1_209_600,
+            checkInInterval: 604_800
         )
     }
 
-    func test_scheduleCheckInReminder_365DayInterval_capsLeadTimeAt24Hours() {
-        XCTAssertNoThrow(
-            NotificationService.shared.scheduleCheckInReminder(
-                vaultID: "year-vault",
-                vaultName: "Test",
-                ttlRemaining: 63_072_000,
-                checkInInterval: 31_536_000
-            )
+    func test_scheduleCheckInReminder_365DayInterval_capsLeadTimeAt24Hours() async {
+        await NotificationService.shared.scheduleCheckInReminder(
+            vaultID: "year-vault",
+            vaultName: "Test",
+            ttlRemaining: 63_072_000,
+            checkInInterval: 31_536_000
         )
     }
 
-    func test_scheduleCheckInReminder_shortInterval_schedulesSecondaryReminder() {
-        XCTAssertNoThrow(
-            NotificationService.shared.scheduleCheckInReminder(
-                vaultID: "short-vault",
-                vaultName: "Test",
-                ttlRemaining: 86_400,
-                checkInInterval: 43_200
-            )
+    func test_scheduleCheckInReminder_shortInterval_schedulesSecondaryReminder() async {
+        await NotificationService.shared.scheduleCheckInReminder(
+            vaultID: "short-vault",
+            vaultName: "Test",
+            ttlRemaining: 86_400,
+            checkInInterval: 43_200
         )
     }
 
-    func test_scheduleCheckInReminder_removesExistingNotifications_beforeAddingNew() {
-        NotificationService.shared.scheduleCheckInReminder(
+    func test_scheduleCheckInReminder_removesExistingNotifications_beforeAddingNew() async {
+        await NotificationService.shared.scheduleCheckInReminder(
             vaultID: "dup-vault",
             vaultName: "Test",
             ttlRemaining: 172_800,
             checkInInterval: 86_400
         )
-        XCTAssertNoThrow(
-            NotificationService.shared.scheduleCheckInReminder(
-                vaultID: "dup-vault",
-                vaultName: "Test",
-                ttlRemaining: 86_400,
-                checkInInterval: 86_400
-            )
+        await NotificationService.shared.scheduleCheckInReminder(
+            vaultID: "dup-vault",
+            vaultName: "Test",
+            ttlRemaining: 86_400,
+            checkInInterval: 86_400
         )
     }
 
@@ -349,7 +339,7 @@ final class NotificationServiceHostedTests: XCTestCase {
         try XCTSkipIf(ProcessInfo.processInfo.environment["CI"] != nil,
                       "Notification authorization cannot be granted in this CI environment")
         let vaultID = "vault-checkin-content-\(UUID().uuidString)"
-        NotificationService.shared.scheduleCheckInReminder(
+        await NotificationService.shared.scheduleCheckInReminder(
             vaultID: vaultID, vaultName: vaultID, ttlRemaining: 604_800, checkInInterval: 2_592_000)
 
         let pendingRequests = await UNUserNotificationCenter.current().pendingNotificationRequests()
