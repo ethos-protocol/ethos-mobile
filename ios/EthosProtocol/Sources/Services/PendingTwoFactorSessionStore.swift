@@ -32,6 +32,7 @@ final class PendingTwoFactorSessionStore {
     init(defaults: UserDefaults = .standard, now: @escaping () -> Date = { Date() }) {
         self.defaults = defaults
         self.now = now
+        pruneExpired()
     }
 
     /// Returns the pending session for `vaultID`, or `nil` if there is none or it has expired.
@@ -45,7 +46,7 @@ final class PendingTwoFactorSessionStore {
     }
 
     func save(_ session: PendingTwoFactorSession, for vaultID: String) {
-        var sessions = allSessions()
+        var sessions = pruned(allSessions())
         sessions[vaultID] = session
         persist(sessions)
     }
@@ -66,5 +67,19 @@ final class PendingTwoFactorSessionStore {
     private func persist(_ sessions: [String: PendingTwoFactorSession]) {
         guard let data = try? JSONEncoder().encode(sessions) else { return }
         defaults.set(data, forKey: Self.key)
+    }
+
+    /// Removes all expired entries, not just the one being read.
+    private func pruneExpired() {
+        let sessions = allSessions()
+        let valid = pruned(sessions)
+        if valid.count != sessions.count {
+            persist(valid)
+        }
+    }
+
+    private func pruned(_ sessions: [String: PendingTwoFactorSession]) -> [String: PendingTwoFactorSession] {
+        let current = now()
+        return sessions.filter { current.timeIntervalSince($0.value.createdAt) < Self.maxAge }
     }
 }

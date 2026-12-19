@@ -98,7 +98,44 @@ final class PendingTwoFactorSessionStoreTests: XCTestCase {
         XCTAssertNil(store2.session(for: "vault-1"))
     }
 
+    @MainActor
+    func test_save_prunesExpiredEntryForDifferentVaultWithoutReadingIt() {
+        var fakeNow = Date()
+        let defaults = makeTestDefaults()
+        let store = PendingTwoFactorSessionStore(defaults: defaults, now: { fakeNow })
+        store.save(PendingTwoFactorSession(method: .sms, codeSent: true, createdAt: fakeNow), for: "vault-stale")
+
+        fakeNow = fakeNow.addingTimeInterval(PendingTwoFactorSessionStore.maxAge + 1)
+        store.save(PendingTwoFactorSession(method: .email, codeSent: true, createdAt: fakeNow), for: "vault-fresh")
+
+        let stored = storedVaultIDs(in: defaults)
+        XCTAssertFalse(stored.contains("vault-stale"),
+            "An expired entry for another vault must be removed on save")
+        XCTAssertTrue(stored.contains("vault-fresh"))
+    }
+
+    @MainActor
+    func test_launch_prunesExpiredEntryForDifferentVaultWithoutReadingIt() {
+        var fakeNow = Date()
+        let defaults = makeTestDefaults()
+        let store1 = PendingTwoFactorSessionStore(defaults: defaults, now: { fakeNow })
+        store1.save(PendingTwoFactorSession(method: .sms, codeSent: true, createdAt: fakeNow), for: "vault-stale")
+
+        fakeNow = fakeNow.addingTimeInterval(PendingTwoFactorSessionStore.maxAge + 1)
+        _ = PendingTwoFactorSessionStore(defaults: defaults, now: { fakeNow })
+
+        XCTAssertFalse(storedVaultIDs(in: defaults).contains("vault-stale"),
+            "An expired entry for another vault must be removed at launch without being read")
+    }
+
     // ── Helpers ───────────────────────────────────────────────────────────
+
+    private func storedVaultIDs(in defaults: UserDefaults) -> Set<String> {
+        guard let data = defaults.data(forKey: "com.ethosprotocol.pendingTwoFactorSessions"),
+              let sessions = try? JSONDecoder().decode([String: PendingTwoFactorSession].self, from: data)
+        else { return [] }
+        return Set(sessions.keys)
+    }
 
     private func makeTestDefaults() -> UserDefaults {
         let suiteName = "PendingTwoFactorSessionStoreTests.\(UUID().uuidString)"
