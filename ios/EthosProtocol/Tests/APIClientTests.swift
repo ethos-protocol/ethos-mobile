@@ -860,3 +860,49 @@ final class APIClientListAllVaultsPaginationTests: XCTestCase {
         }
     }
 }
+
+// MARK: - #917 Explicit URLSession Timeouts
+
+final class APIClientTimeoutConfigurationTests: XCTestCase {
+
+    /// #917: The session configuration APIClient.shared builds its URLSession from must
+    /// carry explicit, finite timeouts rather than URLSessionConfiguration.default's
+    /// system defaults (60s request / 7-day resource).
+    func test_defaultSessionConfiguration_carriesExplicitTimeouts() {
+        let configuration = APIClient.makeDefaultSessionConfiguration()
+        XCTAssertEqual(configuration.timeoutIntervalForRequest, 30,
+                       "Request timeout should be the explicit 30s documented next to RetryPolicy.networkDefault")
+        XCTAssertEqual(configuration.timeoutIntervalForResource, 60,
+                       "Resource timeout should be the explicit 60s, far below the 7-day system default")
+    }
+}
+
+// MARK: - #918 Fail Gracefully on a Malformed API_BASE_URL Override
+
+final class APIClientBaseURLResolutionTests: XCTestCase {
+
+    private let defaultURL = URL(string: APIClient.defaultBaseURLString)!
+
+    /// #918: No override at all (Info.plist key absent) resolves to the built-in default.
+    func test_resolveBaseURL_nilOverride_usesDefault() {
+        XCTAssertEqual(APIClient.resolveBaseURL(override: nil), defaultURL)
+    }
+
+    /// #918: An empty override string must not crash — URL(string:) returns nil for an
+    /// empty string, and that nil must be caught and replaced with the default.
+    func test_resolveBaseURL_emptyOverride_fallsBackToDefault() {
+        XCTAssertEqual(APIClient.resolveBaseURL(override: ""), defaultURL)
+    }
+
+    /// #918: A non-empty but malformed override (a raw, unencoded space makes URL(string:)
+    /// return nil) must also fall back to the default rather than crashing.
+    func test_resolveBaseURL_malformedOverride_fallsBackToDefault() {
+        XCTAssertEqual(APIClient.resolveBaseURL(override: "not a valid url with spaces"), defaultURL)
+    }
+
+    /// #918: A well-formed override is used as-is, unaffected by the fallback path.
+    func test_resolveBaseURL_validOverride_isUsedDirectly() {
+        let override = "https://staging.ethos-protocol.app/v1"
+        XCTAssertEqual(APIClient.resolveBaseURL(override: override), URL(string: override)!)
+    }
+}

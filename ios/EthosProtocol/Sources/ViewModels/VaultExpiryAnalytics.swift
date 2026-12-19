@@ -39,6 +39,13 @@ enum VaultExpiryAnalytics {
         for vault in vaults {
             if let bucket = buckets.first(where: { $0.1.contains(vault.checkInInterval) }) {
                 counts[bucket.0, default: 0] += 1
+            } else if vault.checkInInterval == UInt64.max {
+                // #916: `..<UInt64.max` can never contain `UInt64.max` itself — there is
+                // no UInt64 value past it to serve as an exclusive upper bound — so a
+                // vault with exactly this interval would otherwise match no bucket and
+                // silently disappear from the distribution. Count it explicitly in the
+                // final ("> 1 month") bucket as an overflow case.
+                counts[buckets.last!.0, default: 0] += 1
             }
         }
         return buckets.map { LifespanBucket(label: $0.0, count: counts[$0.0] ?? 0) }

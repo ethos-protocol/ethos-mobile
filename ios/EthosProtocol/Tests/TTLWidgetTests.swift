@@ -292,6 +292,40 @@ final class TTLWidgetTimelineTests: XCTestCase {
     }
 }
 
+// MARK: - #915 Next-Update Date Fallback
+
+/// Covers TTLTimelineProvider.nextUpdateDate, which replaced a force-unwrapped
+/// `Calendar.current.date(byAdding:...)!` that could crash the widget extension while a
+/// timeline was being built if the calendar calculation ever returned nil.
+final class TTLWidgetNextUpdateDateTests: XCTestCase {
+
+    private let base = Date(timeIntervalSince1970: 1_700_000_000)
+
+    /// The ordinary path still just defers to Calendar — no behavior change for a normal,
+    /// in-range minute addition.
+    func test_nextUpdateDate_normalCase_matchesCalendarAddition() {
+        let result = TTLTimelineProvider.nextUpdateDate(minutesFromNow: 15, from: base)
+        let expected = Calendar.current.date(byAdding: .minute, value: 15, to: base)
+        XCTAssertEqual(result, expected)
+    }
+
+    /// #915: Falls back to a fixed 15-minute interval — matching the "15" already used
+    /// elsewhere in this file as the non-urgent default (see computeNextUpdateInterval's
+    /// nil/default cases) — when the Calendar-based calculation returns nil, computed via
+    /// `addingTimeInterval` so the fallback itself can't fail the same way.
+    ///
+    /// `Int.max` minutes is used as a deliberately pathological input to force a nil
+    /// result (Foundation doesn't document an exact overflow threshold for
+    /// `Calendar.date(byAdding:)`, but adding ~9.2 * 10^18 minutes is far beyond any
+    /// calendar's representable date range). This tests the fallback's own correctness,
+    /// not that Int.max is the only input capable of triggering it.
+    func test_nextUpdateDate_whenCalendarCalculationOverflows_fallsBackToFixedInterval() {
+        let result = TTLTimelineProvider.nextUpdateDate(minutesFromNow: .max, from: base)
+        XCTAssertEqual(result, base.addingTimeInterval(15 * 60),
+                       "An overflowing calendar calculation must fall back to a fixed 15 minutes, not crash")
+    }
+}
+
 // MARK: - Internal helpers
 
 /// Exposes the private `vaultDeepLink(for:)` free function to tests by re-implementing

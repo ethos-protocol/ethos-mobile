@@ -1,6 +1,7 @@
 import CryptoKit
 import Foundation
 import QuartzCore
+import os.log
 
 enum APIError: LocalizedError {
     case unauthorized
@@ -72,9 +73,49 @@ public final class APIClient {
     private let retryPolicy: RetryPolicy
     private let networkMonitor: NetworkMonitor
 
+    /// #918: Fallback base URL used both when `API_BASE_URL` is absent from Info.plist
+    /// and when an override value is present but fails to parse as a URL.
+    static let defaultBaseURLString = "https://api.ethos-protocol.app/v1"
+
+    private static let log = OSLog(subsystem: "com.ethosprotocol", category: "APIClient")
+
+    // #917: Explicit timeouts for every request this client issues. Without these,
+    // URLSessionConfiguration.default leaves timeoutIntervalForRequest at the system
+    // default (60s) and — far more dangerously — timeoutIntervalForResource at the
+    // system default of 7 days, so a merely-stalled (not cleanly failed) connection
+    // can hold a request open almost indefinitely. These values are chosen alongside
+    // RetryPolicy.networkDefault (RetryPolicy.swift): up to 3 attempts, each a fresh
+    // URLSessionTask with its own `timeoutIntervalForResource` budget, so the worst
+    // case for a single logical call is bounded at roughly
+    // 3 * timeoutIntervalForResource + backoff delays (~1.5s of jittered exponential
+    // backoff) — generous enough for a slow mobile network, nowhere near the 7-day
+    // default.
+    static func makeDefaultSessionConfiguration() -> URLSessionConfiguration {
+        let configuration = URLSessionConfiguration.default
+        configuration.timeoutIntervalForRequest = 30
+        configuration.timeoutIntervalForResource = 60
+        return configuration
+    }
+
+    /// #918: Resolves the `API_BASE_URL` Info.plist override (if any) to a `URL`,
+    /// falling back to `defaultBaseURLString` — with a logged warning — when `override`
+    /// is present but fails to parse (covers both an empty string and a malformed one;
+    /// `URL(string:)` returns nil for both). A pure function of its input so it can be
+    /// exercised directly in tests without touching `Bundle.main`.
+    static func resolveBaseURL(override: String?) -> URL {
+        guard let override else { return URL(string: Self.defaultBaseURLString)! }
+        if let parsed = URL(string: override) {
+            return parsed
+        }
+        os_log(.error, log: Self.log,
+               "API_BASE_URL override %{public}@ is not a valid URL; falling back to the built-in default",
+               override)
+        return URL(string: Self.defaultBaseURLString)!
+    }
+
     private convenience init() {
-        let urlString = Bundle.main.object(forInfoDictionaryKey: "API_BASE_URL") as? String
-            ?? "https://api.ethos-protocol.app/v1"
+        let override = Bundle.main.object(forInfoDictionaryKey: "API_BASE_URL") as? String
+        let baseURL = Self.resolveBaseURL(override: override)
         // #117: Create a URLSession backed by PinningDelegate.
         // The delegate enforces public-key pinning against the hash(es) listed in
         // Info.plist under `TLS_PUBLIC_KEY_PINS`. Two entries should always be
@@ -82,11 +123,11 @@ public final class APIClient {
         // CertificatePinning.swift for the rotation strategy.
         let pinningDelegate = PinningDelegate()
         let session = URLSession(
-            configuration: .default,
+            configuration: Self.makeDefaultSessionConfiguration(),
             delegate: pinningDelegate,
             delegateQueue: nil
         )
-        self.init(baseURL: URL(string: urlString)!,
+        self.init(baseURL: baseURL,
                   session: session,
                   retryPolicy: .networkDefault)
     }

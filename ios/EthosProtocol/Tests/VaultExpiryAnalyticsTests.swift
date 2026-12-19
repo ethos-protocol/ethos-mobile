@@ -61,6 +61,24 @@ final class VaultExpiryAnalyticsTests: XCTestCase {
         XCTAssertEqual(buckets.map(\.count), [0, 0, 0, 0])
     }
 
+    /// #916: `..<UInt64.max` can never contain `UInt64.max` itself, so a vault whose
+    /// checkInInterval is exactly UInt64.max used to match no bucket and disappear from
+    /// the distribution entirely. It must now land in the final ("> 1 month") bucket.
+    func test_lifespanDistribution_countsUInt64Max_inFinalBucket() {
+        let vaults = [
+            makeVault(id: "normal", checkInInterval: month + 1),
+            makeVault(id: "overflow", checkInInterval: UInt64.max)
+        ]
+
+        let buckets = VaultExpiryAnalytics.lifespanDistribution(for: vaults)
+
+        let finalBucket = buckets.first { $0.label == "> 1 month" }
+        XCTAssertEqual(finalBucket?.count, 2,
+                       "Both the ordinary >1-month vault and the UInt64.max vault must be counted")
+        XCTAssertEqual(buckets.map(\.count).reduce(0, +), vaults.count,
+                       "No vault may be dropped from the distribution's total")
+    }
+
     // MARK: - Average lifespan
 
     func test_averageLifespanSeconds_emptyListIsZero() {

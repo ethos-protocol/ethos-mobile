@@ -138,6 +138,10 @@ struct VaultEntry: TimelineEntry {
     /// #435: True when the last data fetch failed — widget shows an error indicator
     /// and a tap-to-open-app affordance so the user can force a refresh.
     let hasError: Bool
+    /// #431: User-configured accent colour preference.
+    let colorScheme: WidgetColorScheme
+    /// #433: Up to two additional active vaults shown in the systemLarge multi-vault view.
+    let additionalVaults: [VaultRow]
 
     init(
         date: Date,
@@ -147,7 +151,9 @@ struct VaultEntry: TimelineEntry {
         isExpiringSoon: Bool,
         balance: String = "—",
         beneficiary: String = "—",
-        hasError: Bool = false
+        hasError: Bool = false,
+        colorScheme: WidgetColorScheme = .auto,
+        additionalVaults: [VaultRow] = []
     ) {
         self.date = date
         self.vaultID = vaultID
@@ -157,6 +163,8 @@ struct VaultEntry: TimelineEntry {
         self.balance = balance
         self.beneficiary = beneficiary
         self.hasError = hasError
+        self.colorScheme = colorScheme
+        self.additionalVaults = additionalVaults
     }
 }
 
@@ -215,6 +223,22 @@ struct TTLTimelineProvider: AppIntentTimelineProvider {
                 selected = activeVaults.min(by: { ($0.ttlRemaining ?? UInt64.max) < ($1.ttlRemaining ?? UInt64.max) })
             }
 
+            // #433: Build additional vault rows for the systemLarge multi-vault view.
+            // Sort all active vaults by urgency; exclude the primary so there are no
+            // duplicates; take up to 2 more (3 total including the primary row).
+            let otherVaults = activeVaults
+                .filter { $0.id != selected?.id }
+                .sorted { ($0.ttlRemaining ?? UInt64.max) < ($1.ttlRemaining ?? UInt64.max) }
+                .prefix(2)
+            let additionalRows = otherVaults.map { v in
+                VaultRow(
+                    id: v.id,
+                    name: String(v.id.prefix(12)) + "…",
+                    ttlRemaining: v.ttlRemaining,
+                    isExpiringSoon: v.isExpiringSoon
+                )
+            }
+
             entry = VaultEntry(
                 date: .now,
                 vaultID: selected?.id ?? "",
@@ -222,7 +246,9 @@ struct TTLTimelineProvider: AppIntentTimelineProvider {
                 ttlRemaining: selected?.ttlRemaining,
                 isExpiringSoon: selected?.isExpiringSoon ?? false,
                 balance: selected.map { formatBalance($0.balance) } ?? "—",
-                beneficiary: selected.map { String($0.beneficiary.prefix(12)) + "…" } ?? "—"
+                beneficiary: selected.map { String($0.beneficiary.prefix(12)) + "…" } ?? "—",
+                colorScheme: intent.colorScheme,
+                additionalVaults: additionalRows
             )
         } catch {
             // #438: Log the load failure so it surfaces in the system Console
@@ -238,70 +264,9 @@ struct TTLTimelineProvider: AppIntentTimelineProvider {
                 isExpiringSoon: false,
                 balance: "—",
                 beneficiary: "—",
-                hasError: true  // #435: show error indicator in widget
+                hasError: true,  // #435: show error indicator in widget
+                colorScheme: intent.colorScheme
             )
-        } else {
-            do {
-                let vaults = try await APIClient.shared.listAllVaults()
-                let activeVaults = vaults.filter { $0.status == .active }
-
-                // If the intent specifies a vault ID, try to find that vault.
-                // Otherwise fall back to the most-urgent vault (lowest ttlRemaining).
-                let selected: Vault?
-                if !intent.vaultID.isEmpty {
-                    selected = activeVaults.first(where: { $0.id == intent.vaultID })
-                        ?? activeVaults.min(by: { ($0.ttlRemaining ?? UInt64.max) < ($1.ttlRemaining ?? UInt64.max) })
-                } else {
-                    selected = activeVaults.min(by: { ($0.ttlRemaining ?? UInt64.max) < ($1.ttlRemaining ?? UInt64.max) })
-                }
-
-                // #433: Build additional vault rows for the systemLarge multi-vault view.
-                // Sort all active vaults by urgency; exclude the primary so there are no
-                // duplicates; take up to 2 more (3 total including the primary row).
-                let otherVaults = activeVaults
-                    .filter { $0.id != selected?.id }
-                    .sorted { ($0.ttlRemaining ?? UInt64.max) < ($1.ttlRemaining ?? UInt64.max) }
-                    .prefix(2)
-                let additionalRows = otherVaults.map { v in
-                    VaultRow(
-                        id: v.id,
-                        name: String(v.id.prefix(12)) + "…",
-                        ttlRemaining: v.ttlRemaining,
-                        isExpiringSoon: v.isExpiringSoon
-                    )
-                }
-
-                entry = VaultEntry(
-                    date: .now,
-                    vaultID: selected?.id ?? "",
-                    vaultName: selected.map { String($0.id.prefix(12)) + "…" } ?? LocalizedStrings.noActiveVault,
-                    ttlRemaining: selected?.ttlRemaining,
-                    isExpiringSoon: selected?.isExpiringSoon ?? false,
-                    balance: selected.map { formatBalance($0.balance) } ?? "—",
-                    beneficiary: selected.map { String($0.beneficiary.prefix(12)) + "…" } ?? "—",
-                    colorScheme: intent.colorScheme,
-                    additionalVaults: additionalRows
-                )
-                // Record the successful data fetch so the app-side staleness gate reflects it.
-                smartRefresh.recordVaultDataUpdate()
-                if let minInterval = activeVaults.compactMap({ $0.ttlRemaining }).min() {
-                    // ttlRemaining is the time remaining (not the check-in interval), but for
-                    // infrequent-user detection we track checkInInterval where available;
-                    // fall back to ttlRemaining as a conservative proxy.
-                    smartRefresh.updateCheckInInterval(Double(minInterval))
-                }
-            } catch {
-                entry = VaultEntry(
-                    date: .now,
-                    vaultID: "",
-                    vaultName: LocalizedStrings.unavailable,
-                    ttlRemaining: nil,
-                    isExpiringSoon: false,
-                    balance: "—",
-                    beneficiary: "—",
-                    colorScheme: intent.colorScheme
-                )
-            }
         }
 
         // #431: Respect the user's configured refresh interval as a ceiling.
@@ -310,8 +275,20 @@ struct TTLTimelineProvider: AppIntentTimelineProvider {
         let urgencyMinutes = computeNextUpdateInterval(ttlRemaining: entry.ttlRemaining)
         let configuredCeiling = intent.refreshInterval.minutes
         let nextUpdateMinutes = min(urgencyMinutes, configuredCeiling)
-        let nextUpdate = Calendar.current.date(byAdding: .minute, value: nextUpdateMinutes, to: .now)!
+        let nextUpdate = TTLTimelineProvider.nextUpdateDate(minutesFromNow: nextUpdateMinutes, from: .now)
         return Timeline(entries: [entry], policy: .after(nextUpdate))
+    }
+
+    // #915: `Calendar.date(byAdding:)` returns an Optional because the calculation can
+    // theoretically fail (e.g. an out-of-range date component). A force-unwrap here would
+    // crash the widget extension while a timeline is being built. If the calendar-based
+    // calculation fails, fall back to a fixed 15-minute interval (matching this file's
+    // existing "15" default used elsewhere as the non-urgent refresh interval, e.g.
+    // `computeNextUpdateInterval`'s nil/default cases) computed via `Date(timeIntervalSinceNow:)`,
+    // which cannot fail the same way `Calendar` arithmetic can.
+    static func nextUpdateDate(minutesFromNow: Int, from base: Date, calendar: Calendar = .current) -> Date {
+        calendar.date(byAdding: .minute, value: minutesFromNow, to: base)
+            ?? base.addingTimeInterval(15 * 60)
     }
 
     // Compute the next-update interval (in minutes) based on TTL urgency.
