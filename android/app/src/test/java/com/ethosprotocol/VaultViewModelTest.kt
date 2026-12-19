@@ -138,6 +138,61 @@ class VaultViewModelTest {
         assertFalse(vm.state.value.hasMore)
     }
 
+    // #928/#929: a vault-id generation/dedup pair, so they're verified together here —
+    // fixing one without the other would just trade a duplicate for a different one.
+
+    @Test
+    fun `refresh during an in-flight load-more leaves no duplicate ids and no stale page`() = runTest {
+        val page1 = listOf(makeVault("v1"), makeVault("v2"))
+        coEvery { apiClient.listVaults(limit = 20) } returns
+            ApiResult.Success(VaultPage(page1, nextCursor = "cursor-1", hasMore = true))
+        vm.load()
+
+        val loadMoreGate = CompletableDeferred<ApiResult<VaultPage>>()
+        coEvery { apiClient.listVaults(limit = 20, after = "cursor-1") } coAnswers { loadMoreGate.await() }
+        vm.loadMore()
+        assertTrue(vm.state.value.isLoadingMore)
+
+        // A refresh starts — and completes synchronously — while the load-more call above
+        // is still suspended waiting on its own network response.
+        val refreshed = listOf(makeVault("v1"), makeVault("v3"))
+        coEvery { apiClient.listVaults(limit = 20) } returns
+            ApiResult.Success(VaultPage(refreshed, nextCursor = "cursor-2", hasMore = false))
+        vm.load()
+
+        // The stale load-more page — which would otherwise duplicate v1 and append a vault
+        // (v4) the refresh never returned — finally lands after the refresh has already won.
+        loadMoreGate.complete(
+            ApiResult.Success(VaultPage(listOf(makeVault("v1"), makeVault("v4")), nextCursor = null, hasMore = false))
+        )
+
+        val ids = vm.state.value.vaults.map { it.id }
+        assertEquals(ids.distinct(), ids)
+        assertEquals(refreshed, vm.state.value.vaults)
+        assertFalse(vm.state.value.isLoadingMore)
+    }
+
+    @Test
+    fun `loadMore merges a vault id present in both the current list and the new page`() = runTest {
+        val page1 = listOf(makeVault("v1"), makeVault("v2"))
+        coEvery { apiClient.listVaults(limit = 20) } returns
+            ApiResult.Success(VaultPage(page1, nextCursor = "cursor-1", hasMore = true))
+        vm.load()
+
+        // v2 was created/moved such that it also appears at the front of the next page,
+        // with a field that's changed since the first page was fetched.
+        val overlappingV2 = makeVault("v2").copy(balance = 99_000_000L)
+        val page2 = listOf(overlappingV2, makeVault("v3"))
+        coEvery { apiClient.listVaults(limit = 20, after = "cursor-1") } returns
+            ApiResult.Success(VaultPage(page2, nextCursor = null, hasMore = false))
+
+        vm.loadMore()
+
+        val result = vm.state.value.vaults
+        assertEquals(listOf("v1", "v2", "v3"), result.map { it.id })
+        assertEquals(99_000_000L, result.first { it.id == "v2" }.balance)
+    }
+
     @Test
     fun `loadMore does nothing when there is no next page`() = runTest {
         coEvery { apiClient.listVaults(limit = 20) } returns
@@ -331,6 +386,37 @@ class VaultViewModelTest {
         assertEquals(100, vm.state.value.vaults.size)
         assertEquals(allVaults, vm.state.value.vaults)
         assertFalse(vm.state.value.isLoading)
+    }
+
+    // #930: MAX_CACHED_VAULTS is private; 520 vaults across 2 pages reliably exceeds the real
+    // 500 cap without hard-coding its value into the test.
+    @Test
+    fun `loadAll trims to the cap in one pass and surfaces a message`() = runTest {
+        val page1Vaults = List(500) { makeVault("p1-v$it") }
+        val page2Vaults = List(20) { makeVault("p2-v$it") }
+        coEvery { apiClient.listVaults(limit = 20, after = null) } returns
+            ApiResult.Success(com.ethosprotocol.models.VaultPage(page1Vaults, nextCursor = "cursor-1", hasMore = true))
+        coEvery { apiClient.listVaults(limit = 20, after = "cursor-1") } returns
+            ApiResult.Success(com.ethosprotocol.models.VaultPage(page2Vaults, nextCursor = null, hasMore = false))
+
+        vm.loadAll()
+
+        // The 20 oldest of the first page were trimmed in one pass; the newest 500 (the
+        // remainder of page 1 plus all of page 2) remain, in their original relative order.
+        assertEquals(500, vm.state.value.vaults.size)
+        assertEquals(page1Vaults.drop(20) + page2Vaults, vm.state.value.vaults)
+        assertNotNull(vm.state.value.error)
+    }
+
+    @Test
+    fun `loadAll under the cap surfaces no trim message`() = runTest {
+        val vaults = List(5) { makeVault("v$it") }
+        coEvery { apiClient.listVaults(limit = 20, after = null) } returns
+            ApiResult.Success(com.ethosprotocol.models.VaultPage(vaults, nextCursor = null, hasMore = false))
+
+        vm.loadAll()
+
+        assertNull(vm.state.value.error)
     }
 
     @Test

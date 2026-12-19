@@ -93,6 +93,14 @@ class VaultViewModel @Inject constructor(
     private var nextCursor: String? = null
     private val eventJobs = mutableMapOf<String, Job>()
 
+    // #928: Incremented by every load() (refresh) call. loadMore() captures the value in
+    // effect when it was issued and discards its response if a refresh has since started —
+    // closes the race where a loadMore() response that lands after a concurrent refresh
+    // completes would otherwise append a stale page onto the refreshed list and clobber the
+    // refreshed cursor.
+    private var requestGeneration = 0
+    private var loadMoreJob: Job? = null
+
     // #606: Highest Vault.version applied per vault id. A GET /vaults/{id} started before a
     // `vault_updated` push but completed after it must not overwrite the newer pushed state,
     // so every merge path (poll, push, list reload) drops any Vault whose version is not
@@ -120,7 +128,15 @@ class VaultViewModel @Inject constructor(
     }
 
     fun load() = viewModelScope.launch {
-        _state.update { it.copy(isLoading = true, error = null) }
+        // #928: a refresh always wins over any load-more page in flight — bump the
+        // generation so a response that arrives too late to be cancelled is dropped
+        // (see loadMore()), and cancel the job outright so it also stops hitting the
+        // network. isLoadingMore is reset directly since the state update below only
+        // touches isLoading and must not leave a cancelled load-more's spinner stuck on.
+        requestGeneration++
+        loadMoreJob?.cancel()
+        loadMoreJob = null
+        _state.update { it.copy(isLoading = true, isLoadingMore = false, error = null) }
         // Invalidate cache on manual refresh to ensure fresh data
         offlineCache.invalidate("/vaults")
         when (val result = apiClient.listVaults(limit = PAGE_SIZE)) {
@@ -165,12 +181,21 @@ class VaultViewModel @Inject constructor(
     fun loadMore() {
         val cursor = nextCursor ?: return
         if (_state.value.isLoadingMore) return
-        viewModelScope.launch {
+        // #928: captured so the response handler below can tell whether a refresh
+        // started (and bumped requestGeneration) while this request was in flight.
+        val generation = requestGeneration
+        loadMoreJob = viewModelScope.launch {
             _state.update { it.copy(isLoadingMore = true) }
             when (val result = apiClient.listVaults(limit = PAGE_SIZE, after = cursor)) {
                 is ApiResult.Success -> {
+                    // A concurrent load() already reset isLoadingMore/cancelled this job;
+                    // applying this now-stale page would append it onto the refreshed list
+                    // and clobber the refreshed cursor with this request's older one.
+                    if (generation != requestGeneration) return@launch
                     nextCursor = result.data.nextCursor
-                    val allVaults = _state.value.vaults + result.data.vaults
+                    // #929: merge by vault id instead of a plain concat — a vault created or
+                    // moved between the previous page and this one can otherwise appear twice.
+                    val allVaults = mergeVaultPage(_state.value.vaults, result.data.vaults)
                     _state.update {
                         it.copy(
                             vaults = allVaults,
@@ -179,16 +204,36 @@ class VaultViewModel @Inject constructor(
                         )
                     }
                     expiringVaultsManager.updateVaults(allVaults)
-                    subscribeToEvents(result.data.vaults.map { it.id })
+                    subscribeToEvents(allVaults.map { it.id })
                 }
                 ApiResult.NetworkUnavailable -> {
+                    if (generation != requestGeneration) return@launch
                     _state.update { it.copy(isLoadingMore = false, isOffline = true) }
                 }
                 is ApiResult.Error -> {
+                    if (generation != requestGeneration) return@launch
                     _state.update { it.copy(isLoadingMore = false, error = result.message) }
                 }
             }
         }
+    }
+
+    // #929: Appends [incoming] onto [existing], but a vault id already present in [existing]
+    // is overwritten in place (preserving its original position) rather than duplicated,
+    // keeping whichever copy has the higher Vault.version — the same "higher version wins"
+    // rule updateVaultInPlace already uses for a poll/push merge (#606). An equal version
+    // (the common case: the same vault simply reappearing on an adjacent page with no change)
+    // prefers the incoming copy, since it is the more recently fetched read of that vault.
+    private fun mergeVaultPage(existing: List<Vault>, incoming: List<Vault>): List<Vault> {
+        val merged = LinkedHashMap<String, Vault>(existing.size + incoming.size)
+        existing.forEach { merged[it.id] = it }
+        incoming.forEach { vault ->
+            val current = merged[vault.id]
+            if (current == null || vault.version >= current.version) {
+                merged[vault.id] = vault
+            }
+        }
+        return merged.values.toList()
     }
 
     /**
@@ -199,20 +244,30 @@ class VaultViewModel @Inject constructor(
         _state.update { it.copy(isLoading = true, error = null) }
         val accumulated = mutableListOf<Vault>()
         var cursor: String? = null
+        // #930: set once the cap is first hit; surfaced via VaultUiState.error (the same
+        // field queueAction() already uses for a non-error, user-facing transient message)
+        // so trimming is never silent.
+        var capMessage: String? = null
         do {
             when (val result = apiClient.listVaults(limit = limit, after = cursor)) {
                 is ApiResult.Success -> {
                     accumulated.addAll(result.data.vaults)
-                    // #486: Trim from the front once the cap is exceeded instead of letting
-                    // every subsequent page grow the list unbounded.
+                    // #930: subList(...).clear() removes the whole excess range in one O(n)
+                    // pass. The previous `while (...) removeAt(0)` shifted the entire
+                    // remaining list on every single removal — O(n) per call, O(n²) overall
+                    // for a large excess — and gave the user no sign any vaults were dropped.
                     if (accumulated.size > MAX_CACHED_VAULTS) {
+                        val excess = accumulated.size - MAX_CACHED_VAULTS
                         Log.w(VAULT_VM_TAG, "loadAll: ${accumulated.size} vaults exceeds cap " +
-                            "$MAX_CACHED_VAULTS — trimming oldest entries")
-                        while (accumulated.size > MAX_CACHED_VAULTS) accumulated.removeAt(0)
+                            "$MAX_CACHED_VAULTS — trimming $excess oldest entries")
+                        accumulated.subList(0, excess).clear()
+                        capMessage = "Showing the $MAX_CACHED_VAULTS most recently loaded vaults."
                     }
                     cursor = result.data.nextCursor
                     if (!result.data.hasMore) {
-                        _state.update { it.copy(vaults = accumulated, isLoading = false, isOffline = false) }
+                        _state.update {
+                            it.copy(vaults = accumulated, isLoading = false, isOffline = false, error = capMessage)
+                        }
                         expiringVaultsManager.updateVaults(accumulated)
                         return@launch
                     }
@@ -227,7 +282,9 @@ class VaultViewModel @Inject constructor(
                 }
             }
         } while (cursor != null)
-        _state.update { it.copy(vaults = accumulated, isLoading = false, isOffline = false) }
+        _state.update {
+            it.copy(vaults = accumulated, isLoading = false, isOffline = false, error = capMessage)
+        }
         expiringVaultsManager.updateVaults(accumulated)
     }
 
