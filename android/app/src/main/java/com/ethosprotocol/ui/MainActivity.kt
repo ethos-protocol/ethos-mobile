@@ -38,6 +38,7 @@ import com.ethosprotocol.ui.screens.BeneficiaryAcceptanceScreen
 import com.ethosprotocol.ui.screens.DepositScreen
 import com.ethosprotocol.ui.screens.NotificationDebugScreen
 import com.ethosprotocol.ui.screens.VaultDeepLinkScreen
+import com.ethosprotocol.ui.screens.VaultDetailScreen
 import com.ethosprotocol.ui.screens.VaultListScreen
 import com.ethosprotocol.ui.screens.WithdrawScreen
 import com.ethosprotocol.ui.theme.EthosProtocolTheme
@@ -251,10 +252,17 @@ private fun AppNavigation(
             composable("auth") { AuthScreen(vm = authVm) }
             composable("vaults") {
                 VaultListScreen(
-                    onVaultClick = { /* navigate to detail */ },
+                    onVaultClick = { vaultId -> navController.navigate("vault-detail/$vaultId") },
                     onDebugLogClick = if (BuildConfig.DEBUG) {
                         { navController.navigate("debug/notifications") }
                     } else null
+                )
+            }
+            composable("vault-detail/{vaultId}") { backStack ->
+                val vaultId = backStack.arguments?.getString("vaultId") ?: return@composable
+                VaultDetailScreen(
+                    vaultId = vaultId,
+                    onBack = { navController.popBackStack() }
                 )
             }
             if (BuildConfig.DEBUG) {
