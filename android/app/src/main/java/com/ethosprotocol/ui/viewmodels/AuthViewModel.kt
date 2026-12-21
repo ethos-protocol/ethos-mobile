@@ -213,6 +213,11 @@ class AuthViewModel @Inject constructor(
         _state.update { it.copy(recoveryToken = null, error = null) }
     }
 
+    /** Pre-fills the finish-recovery step from a validated web recovery deep link. */
+    fun applyRecoveryDeepLinkToken(token: String) {
+        _state.update { it.copy(recoveryToken = token, error = null) }
+    }
+
     fun signOut() = viewModelScope.launch {
         refreshJob?.cancel()
         refreshJob = null

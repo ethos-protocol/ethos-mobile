@@ -31,6 +31,9 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import com.ethosprotocol.BuildConfig
 import com.ethosprotocol.security.SessionLockManager
+import com.ethosprotocol.security.SignatureVerifier
+import com.ethosprotocol.security.TamperWarningDialog
+import com.ethosprotocol.security.shouldShowTamperWarning
 import com.ethosprotocol.services.BiometricHelper
 import com.ethosprotocol.services.PushTokenRegistrar
 import com.ethosprotocol.services.VaultDeepLink
@@ -61,6 +64,7 @@ class MainActivity : FragmentActivity() {
     private val deepLinkViewModel: DeepLinkViewModel by viewModels()
 
     private var showPermissionRationale by mutableStateOf(false)
+    private var showTamperWarning by mutableStateOf(false)
 
     private val firstFrameRendered = AtomicBoolean(false)
 
@@ -92,6 +96,7 @@ class MainActivity : FragmentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         splashScreen.setKeepOnScreenCondition { !firstFrameRendered.get() }
+        showTamperWarning = shouldShowTamperWarning(SignatureVerifier().verify(this))
 
         // Only handle the launch intent on a fresh start (savedInstanceState == null).
         // On recreation (config change or process death), SavedStateHandle already holds
@@ -113,6 +118,12 @@ class MainActivity : FragmentActivity() {
                     .collectAsStateWithLifecycle()
                 val vaultDeepLink by deepLinkViewModel.pendingVaultDeepLink
                     .collectAsStateWithLifecycle()
+                val recoveryDeepLink by deepLinkViewModel.pendingRecoveryDeepLink
+                    .collectAsStateWithLifecycle()
+
+                if (showTamperWarning) {
+                    TamperWarningDialog(onDismiss = { showTamperWarning = false })
+                }
 
                 NotificationPermissionEffect(
                     showRationale = showPermissionRationale,
@@ -135,8 +146,10 @@ class MainActivity : FragmentActivity() {
                             AppNavigation(
                                 beneficiaryAccept = beneficiaryAccept,
                                 vaultDeepLink = vaultDeepLink,
+                                recoveryDeepLink = recoveryDeepLink,
                                 onBeneficiaryAcceptConsumed = { deepLinkViewModel.consumeBeneficiaryAccept() },
-                                onVaultDeepLinkConsumed = { deepLinkViewModel.consumeVaultDeepLink() }
+                                onVaultDeepLinkConsumed = { deepLinkViewModel.consumeVaultDeepLink() },
+                                onRecoveryDeepLinkConsumed = { deepLinkViewModel.consumeRecoveryDeepLink() }
                             )
                         }
                     }
@@ -155,32 +168,25 @@ class MainActivity : FragmentActivity() {
 
     internal fun handleIncomingIntent(intent: Intent) {
         intent.data?.let { uri ->
+            VaultDeepLinkParser.parseBeneficiaryAccept(uri)?.let {
+                deepLinkViewModel.setPendingBeneficiaryAccept(it.vaultId to it.token)
+                deepLinkViewModel.setPendingVaultDeepLink(null)
+                deepLinkViewModel.consumeRecoveryDeepLink()
+                return
+            }
+            VaultDeepLinkParser.parseRecoveryLink(uri)?.let {
+                deepLinkViewModel.setPendingRecoveryDeepLink(it)
+                deepLinkViewModel.setPendingBeneficiaryAccept(null)
+                deepLinkViewModel.setPendingVaultDeepLink(null)
+                return
+            }
             VaultDeepLinkParser.parse(uri)?.let {
                 deepLinkViewModel.setPendingVaultDeepLink(it)
                 deepLinkViewModel.setPendingBeneficiaryAccept(null)
+                deepLinkViewModel.consumeRecoveryDeepLink()
                 return
             }
         }
-        extractBeneficiaryAccept(intent)?.let {
-            deepLinkViewModel.setPendingBeneficiaryAccept(it)
-            deepLinkViewModel.setPendingVaultDeepLink(null)
-        }
-    }
-
-    // Returns (vaultId, token) parsed from https://ethos-protocol.app/vaults/{id}/accept?token={token}.
-    // Both values are validated before use; null is returned if either is missing or invalid.
-    private fun extractBeneficiaryAccept(intent: Intent): Pair<String, String>? {
-        val uri = intent.data ?: return null
-        if (uri.scheme != "https" || uri.host != "ethos-protocol.app") return null
-        val segments = uri.pathSegments
-        // Expect /vaults/{vaultId}/accept
-        if (segments.size != 3 || segments[0] != "vaults" || segments[2] != "accept") return null
-        val vaultId = segments[1].takeIf { VaultDeepLinkParser.isValidVaultId(it) } ?: return null
-        // Token is required — a missing or invalid token means the link is malformed.
-        val token = uri.getQueryParameter("token")
-            ?.takeIf { VaultDeepLinkParser.isValidVaultId(it) } // same allowlist: alphanum, dash, underscore
-            ?: return null
-        return vaultId to token
     }
 
     private fun requestNotificationPermissionIfNeeded() {
@@ -225,8 +231,10 @@ private fun NotificationPermissionEffect(
 private fun AppNavigation(
     beneficiaryAccept: Pair<String, String>?,
     vaultDeepLink: VaultDeepLink?,
+    recoveryDeepLink: com.ethosprotocol.services.RecoveryDeepLink?,
     onBeneficiaryAcceptConsumed: () -> Unit,
-    onVaultDeepLinkConsumed: () -> Unit
+    onVaultDeepLinkConsumed: () -> Unit,
+    onRecoveryDeepLinkConsumed: () -> Unit
 ) {
     val navController = rememberNavController()
     val authVm: AuthViewModel = hiltViewModel()
@@ -265,6 +273,13 @@ private fun AppNavigation(
                 "vault/${vaultDeepLink.vaultId}/${vaultDeepLink.action.pathSegment}"
             )
             onVaultDeepLinkConsumed()
+        }
+    }
+
+    LaunchedEffect(recoveryDeepLink) {
+        if (recoveryDeepLink != null) {
+            authVm.applyRecoveryDeepLinkToken(recoveryDeepLink.token)
+            onRecoveryDeepLinkConsumed()
         }
     }
 

@@ -54,6 +54,15 @@ final class UniversalLinkRouter {
 
     /// Parses a universal link or custom-scheme URL into a typed DeepLink, or returns nil if unrecognised.
     func parse(url: URL) -> DeepLink? {
+        // #982: production custom-scheme paths pass through the shared validator.
+        // Universal HTTPS routes retain the router's own recovery/accept validation below.
+        if url.scheme == "ethosprotocol" || url.scheme == "ethos" {
+            do {
+                _ = try DeepLinkValidator.validate(url: url)
+            } catch {
+                return nil
+            }
+        }
         // ethosprotocol://vault/{vault_id}/{action}
         if url.scheme == "ethosprotocol", url.host == "vault" {
             let parts = url.pathComponents.filter { $0 != "/" }
