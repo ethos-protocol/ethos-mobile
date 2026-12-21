@@ -307,7 +307,7 @@ dependencies {
 configurations.all {
     exclude(group = "org.hamcrest", module = "hamcrest-core")
     resolutionStrategy {
-        force("org.hamcrest:hamcrest:2.2")
+        force("org.hamcrest:hamcrest:3.0")
 
         // Netty: force entire group to patched 4.1.137.Final (latest stable as of Aug 2026).
         // Covers CVE-2025-24970, CVE-2023-44487, and the full wave of 2026 CVEs
