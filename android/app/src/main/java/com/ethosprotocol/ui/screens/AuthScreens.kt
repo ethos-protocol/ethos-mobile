@@ -30,6 +30,10 @@ fun AuthScreen(vm: AuthViewModel = hiltViewModel()) {
     var showRegister by remember { mutableStateOf(false) }
     var showRecovery by remember { mutableStateOf(false) }
 
+    LaunchedEffect(state.recoveryToken) {
+        if (state.recoveryToken != null) showRecovery = true
+    }
+
     if (showRegister) {
         RegisterSheet(
             onRegister = { username -> vm.register(activity, username); showRegister = false },

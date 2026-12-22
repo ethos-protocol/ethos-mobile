@@ -5,9 +5,12 @@ import androidx.lifecycle.ViewModel
 import com.ethosprotocol.services.VaultDeepLink
 import com.ethosprotocol.services.VaultDeepLinkAction
 import com.ethosprotocol.services.DeepLinkSource
+import com.ethosprotocol.services.RecoveryDeepLink
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.StateFlow
 import javax.inject.Inject
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
 
 /**
  * Holds pending navigation targets that arrive via deep link or beneficiary-accept intent.
@@ -32,6 +35,10 @@ import javax.inject.Inject
 class DeepLinkViewModel @Inject constructor(
     private val savedStateHandle: SavedStateHandle
 ) : ViewModel() {
+
+    private val _pendingRecoveryDeepLink = MutableStateFlow<RecoveryDeepLink?>(null)
+    val pendingRecoveryDeepLink: StateFlow<RecoveryDeepLink?> =
+        _pendingRecoveryDeepLink.asStateFlow()
 
     // -------------------------------------------------------------------------
     // Keys stored in SavedStateHandle
@@ -153,9 +160,15 @@ class DeepLinkViewModel @Inject constructor(
         savedStateHandle[KEY_DEEP_LINK_SOURCE]   = deepLink?.source?.value
     }
 
+    fun setPendingRecoveryDeepLink(deepLink: RecoveryDeepLink?) {
+        _pendingRecoveryDeepLink.value = deepLink
+    }
+
     /** Clears the beneficiary-accept state once the navigation target has been consumed. */
     fun consumeBeneficiaryAccept() = setPendingBeneficiaryAccept(null)
 
     /** Clears the vault deep-link state once the navigation target has been consumed. */
     fun consumeVaultDeepLink() = setPendingVaultDeepLink(null)
+
+    fun consumeRecoveryDeepLink() = setPendingRecoveryDeepLink(null)
 }

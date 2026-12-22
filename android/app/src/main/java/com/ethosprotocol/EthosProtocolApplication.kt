@@ -7,6 +7,7 @@ import android.os.Looper
 import androidx.hilt.work.HiltWorkerFactory
 import androidx.work.Configuration
 import com.ethosprotocol.services.CrashReporter
+import com.ethosprotocol.services.BackgroundTaskScheduler
 import com.ethosprotocol.utils.StartupPerformance
 import com.ethosprotocol.widget.VaultWidgetUpdateWorker
 import dagger.hilt.android.HiltAndroidApp
@@ -39,6 +40,13 @@ class EthosProtocolApplication : Application(), Configuration.Provider {
         // the local report is written.
         crashReporter.initialize(this)
         StartupPerformance.markAppStart()
+
+        // #980: periodic work is otherwise dead code unless scheduled at app startup.
+        // Existing unique work is kept by the scheduler, so repeated starts are harmless.
+        BackgroundTaskScheduler(this).apply {
+            schedulePeriodicSync()
+            scheduleAnalyticsFlush()
+        }
 
         // Configure Sentry event scrubbing and PII controls (#640) before crash
         // reporting is initialized so the hooks apply to every captured event.
