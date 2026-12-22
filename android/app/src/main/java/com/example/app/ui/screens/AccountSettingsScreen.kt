@@ -29,15 +29,18 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.handsoff.vault.ui.viewmodels.PasskeyManagementViewModel
+import com.handsoff.vault.ui.viewmodels.SessionsViewModel
 
 /**
- * Account settings screen. Links to the passkey management screen restored in #995.
+ * Account settings screen. Links to the passkey management screen restored in #995
+ * and the session list restored in #997.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AccountSettingsScreen(
     onBack: () -> Unit,
     onOpenPasskeyManagement: () -> Unit,
+    onOpenSessions: () -> Unit = {},
 ) {
     Scaffold(
         topBar = {
@@ -81,6 +84,30 @@ fun AccountSettingsScreen(
                         )
                     }
                     TextButton(onClick = onOpenPasskeyManagement) {
+                        Text("Manage")
+                    }
+                }
+            }
+            Card(modifier = Modifier.fillMaxWidth()) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(16.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Sessions",
+                            style = MaterialTheme.typography.titleMedium,
+                        )
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Text(
+                            text = "View and sign out of your other active sessions.",
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                    }
+                    TextButton(onClick = onOpenSessions) {
                         Text("Manage")
                     }
                 }
@@ -169,6 +196,92 @@ fun PasskeyManagementScreen(
                                 },
                             ) {
                                 Text("Remove")
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Session list screen restored in #997. Observes [SessionsViewModel] and lets the
+ * user revoke other active sessions.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun SessionsScreen(
+    viewModel: SessionsViewModel,
+    onBack: () -> Unit,
+) {
+    val sessions by viewModel.sessions.collectAsState()
+
+    LaunchedEffect(Unit) {
+        viewModel.refresh()
+    }
+
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = { Text("Sessions") },
+                navigationIcon = {
+                    IconButton(onClick = onBack) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                            contentDescription = "Back",
+                        )
+                    }
+                },
+            )
+        },
+    ) { padding ->
+        if (sessions.isEmpty()) {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(padding)
+                    .padding(16.dp),
+                verticalArrangement = Arrangement.Center,
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Text(
+                    text = "No active sessions.",
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+            }
+        } else {
+            LazyColumn(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(padding)
+                    .padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                items(sessions, key = { it.id }) { session ->
+                    Card(modifier = Modifier.fillMaxWidth()) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(16.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = session.deviceName,
+                                    style = MaterialTheme.typography.titleMedium,
+                                )
+                                Spacer(modifier = Modifier.height(4.dp))
+                                Text(
+                                    text = session.lastActive,
+                                    style = MaterialTheme.typography.bodySmall,
+                                )
+                            }
+                            TextButton(
+                                onClick = { viewModel.revokeSession(session.id) },
+                            ) {
+                                Text("Revoke")
                             }
                         }
                     }
