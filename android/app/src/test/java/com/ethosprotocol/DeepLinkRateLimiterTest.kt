@@ -200,27 +200,6 @@ class DeepLinkRateLimiterTest {
     }
 
     // =========================================================================
-    // Cleanup: Clear cooldown
-    // =========================================================================
-
-    @Test
-    fun clearCooldown_removesState() {
-        val vaultId = "vault-clear"
-        
-        // Make a call to establish state
-        assertTrue(DeepLinkRateLimiter.isCallAllowed(savedStateHandle, vaultId))
-        
-        // Verify it's in cooldown
-        assertFalse(DeepLinkRateLimiter.isCallAllowed(savedStateHandle, vaultId))
-        
-        // Clear the cooldown
-        DeepLinkRateLimiter.clearCooldown(savedStateHandle, vaultId)
-        
-        // Now next call is allowed (cooldown cleared)
-        assertTrue(DeepLinkRateLimiter.isCallAllowed(savedStateHandle, vaultId))
-    }
-
-    // =========================================================================
     // Edge cases: Empty vault ID, very long ID, special characters
     // =========================================================================
 

@@ -42,11 +42,6 @@ import Combine
         stopTimer()
     }
 
-    /// Reset the timeout (extend the session).
-    func resetTimeout() {
-        startTimeout()
-    }
-
     private func startTimer() {
         stopTimer()
 

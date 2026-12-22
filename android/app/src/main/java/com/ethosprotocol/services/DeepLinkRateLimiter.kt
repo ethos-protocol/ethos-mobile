@@ -72,14 +72,6 @@ object DeepLinkRateLimiter {
     }
 
     /**
-     * Clears the persisted cooldown state for [vaultId] (mainly for testing).
-     */
-    fun clearCooldown(savedStateHandle: SavedStateHandle, vaultId: String) {
-        val key = "$KEY_PREFIX$vaultId$KEY_SUFFIX_TIMESTAMP"
-        savedStateHandle.remove<Any>(key)
-    }
-
-    /**
      * A negative elapsed time means the clock restarted (reboot) after the call was recorded,
      * so the cooldown is treated as expired rather than blocking until the old value is reached.
      */

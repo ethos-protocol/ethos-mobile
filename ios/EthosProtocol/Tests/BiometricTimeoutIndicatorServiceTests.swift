@@ -60,11 +60,13 @@ final class BiometricTimeoutIndicatorServiceTests: XCTestCase {
         XCTAssertEqual(service.progressFraction, 1.0)
     }
 
-    func testResetTimeoutRestartsClock() {
+    func testStartTimeoutRestartsClock() {
         service.startTimeout()
         let firstTotal = service.totalTimeoutSeconds
 
-        service.resetTimeout()
+        // #1003: the test-only resetTimeout() hook was removed; restarting the
+        // session goes through the production startTimeout() path.
+        service.startTimeout()
 
         XCTAssertTrue(service.isActive)
         XCTAssertEqual(service.totalTimeoutSeconds, firstTotal)

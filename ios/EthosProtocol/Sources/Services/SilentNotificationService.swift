@@ -60,8 +60,4 @@ final class SilentNotificationService {
         }
     }
 
-    /// Resets the last fetch timestamp for testing purposes.
-    func resetLastFetchTime() {
-        UserDefaults.standard.removeObject(forKey: Self.lastSilentNotificationKey)
-    }
 }

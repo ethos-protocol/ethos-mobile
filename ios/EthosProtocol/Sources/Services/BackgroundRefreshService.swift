@@ -71,11 +71,10 @@ final class BackgroundRefreshService {
         } catch {
             // #773: submit errors (e.g. TooManyScheduled, NotPermitted) previously vanished
             // silently, stopping the TTL refresh with no trace. Log the redacted message and
-            // record the error code so the failure is visible in diagnostics.
+            // error code so the failure is visible in diagnostics.
             let code = (error as NSError).code
             os_log(.error, log: Self.log, "submit failed: code=%{public}d error=%{public}@",
                    code, LogRedactor.redactString(error.localizedDescription))
-            PerformanceMonitor.shared.recordBackgroundSubmitFailure(code: code)
         }
         // #204: lets a multi-day Console.app trace compare requested vs. observed cadence.
         os_log(.info, log: Self.log, "scheduled: earliestBeginDate=+%.0fs", interval)

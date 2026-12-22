@@ -2,6 +2,14 @@ import UIKit
 import XCTest
 @testable import EthosProtocol
 
+// #1002: the reset lives in the test target, not the shipped service.
+extension SilentNotificationService {
+    /// Clears the persisted throttle timestamp so the next push is not rate-limited.
+    func resetLastFetchTime() {
+        UserDefaults.standard.removeObject(forKey: "com.ethosprotocol.last_silent_notification")
+    }
+}
+
 final class SilentNotificationServiceTests: XCTestCase {
     let service = SilentNotificationService.shared
 
