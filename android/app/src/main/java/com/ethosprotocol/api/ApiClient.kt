@@ -105,7 +105,10 @@ class ApiClient(
     // standing up a second HttpClient.
     internal val client = HttpClient(engine) {
         install(ContentNegotiation) {
-            json(Json { ignoreUnknownKeys = true; isLenient = true })
+            // #946: isLenient was removed — lenient parsing silently accepts malformed
+            // JSON that the iOS client rejects, hiding server-side contract violations.
+            // ignoreUnknownKeys is kept for forward compatibility with new server fields.
+            json(Json { ignoreUnknownKeys = true })
         }
         install(Logging) {
             // Logging Redaction Policy (#111, #279) — see shared/api-contract.md §Logging Redaction Policy.

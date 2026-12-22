@@ -5,6 +5,11 @@ plugins {
     alias(libs.plugins.kotlin.serialization) apply false
     alias(libs.plugins.hilt) apply false
     alias(libs.plugins.ksp) apply false
+    // #949: ktlint enforces Kotlin style and catches broad catch / !! patterns
+    // that Android lint does not cover.  Applied here (root) so the ktlintCheck
+    // and ktlintFormat tasks are available on the root project and from every
+    // sub-module; the app module also applies it directly for IDE integration.
+    alias(libs.plugins.ktlint)
     alias(libs.plugins.dependency.check)
     // Generates CycloneDX SBOMs for the Gradle dependency graph (issue #585).
     // Applied in the app module; declared here so the version is resolved once.

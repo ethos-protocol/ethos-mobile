@@ -5,6 +5,9 @@ import com.ethosprotocol.services.AppIntegrityService
 import com.ethosprotocol.services.AttestationToken
 import com.ethosprotocol.services.IntegrityTokenProvider
 import io.mockk.mockk
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.*
 import org.junit.Before
@@ -106,6 +109,39 @@ class AppIntegrityServiceTest {
         fakeProvider.tokenToReturn = "token-b"
         service.generateToken(nonce = "nonce-b")
         assertEquals("nonce-b", fakeProvider.lastNonce)
+    }
+
+    // ── #923: CancellationException propagation ───────────────────────────────
+
+    @Test
+    fun `generateToken propagates CancellationException from the provider`() = runTest {
+        fakeProvider.errorToThrow = CancellationException("caller cancelled")
+
+        var caught: Throwable? = null
+        try {
+            service.generateToken(nonce = "nonce")
+        } catch (e: CancellationException) {
+            caught = e
+        }
+        assertNotNull("CancellationException must propagate, not be swallowed into Failed", caught)
+    }
+
+    @Test
+    fun `cancelled caller scope receives CancellationException not AttestationToken Failed`() = runTest {
+        // Simulate the coroutine being cancelled while the provider is running.
+        fakeProvider.errorToThrow = CancellationException("scope cancelled")
+
+        var result: AttestationToken? = null
+        var cancellationPropagated = false
+
+        try {
+            result = service.generateToken(nonce = "nonce-cancel-test")
+        } catch (e: CancellationException) {
+            cancellationPropagated = true
+        }
+
+        assertNull("Should not have produced a result when cancelled", result)
+        assertTrue("CancellationException must propagate rather than producing AttestationToken.Failed", cancellationPropagated)
     }
 }
 

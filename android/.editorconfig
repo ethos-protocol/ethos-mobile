@@ -1,0 +1,32 @@
+# .editorconfig — ktlint (#949) baseline for the Android module.
+#
+# ktlint reads this file before checking or formatting sources.
+# Rules here establish the agreed style for new and existing code.
+# Update this file (and run `./gradlew ktlintFormat`) when the team
+# decides to adopt a stricter baseline.
+#
+# Coordination with iOS SwiftLint (#837/#950): ktlint covers Android/Kotlin;
+# SwiftLint (.swiftlint.yml at the repo root) covers iOS/Swift.  The two tools
+# target distinct languages and do not duplicate each other.
+
+root = true
+
+[*.{kt,kts}]
+indent_style = space
+indent_size = 4
+continuation_indent_size = 4
+max_line_length = 120
+end_of_line = lf
+trim_trailing_whitespace = true
+insert_final_newline = true
+charset = utf-8
+
+# ── ktlint rule overrides ────────────────────────────────────────────────────
+# Disable the filename rule — the codebase has files whose top-level declaration
+# does not match their name (e.g. Models.kt contains many classes), and renaming
+# them is out of scope for this PR.
+ktlint_standard_filename = disabled
+
+# Allow trailing commas in function/class declarations (Kotlin convention).
+ij_kotlin_allow_trailing_comma = true
+ij_kotlin_allow_trailing_comma_on_call_site = true

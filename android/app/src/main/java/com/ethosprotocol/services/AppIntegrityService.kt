@@ -5,6 +5,7 @@ import android.util.Log
 import com.google.android.play.core.integrity.IntegrityManagerFactory
 import com.google.android.play.core.integrity.IntegrityTokenRequest
 import com.ethosprotocol.BuildConfig
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
@@ -69,10 +70,15 @@ class AppIntegrityService(
      * @return [AttestationToken] on success, or [AttestationToken.Unavailable]
      *         when Play Services are not available, or throws on hard failure.
      */
+    // #923: CancellationException must propagate so the coroutine machinery can
+    // cancel the whole job tree.  Swallowing it here caused callers to continue
+    // with AttestationToken.Failed instead of honouring the cancellation.
     suspend fun generateToken(nonce: String): AttestationToken {
         return try {
             val token = tokenProvider.requestToken(nonce)
             AttestationToken.Success(token = token, provider = PROVIDER_PLAY_INTEGRITY)
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             if (BuildConfig.DEBUG) {
                 Log.w(TAG, "Play Integrity token generation failed", e)

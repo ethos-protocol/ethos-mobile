@@ -352,6 +352,14 @@ jobs:
       - name: Run lint
         run: ./gradlew lint
 
+      # #949: ktlint enforces Kotlin style and catches patterns Android lint
+      # does not (broad catch, !! on nullable state, etc.).  Coordinated with
+      # #837 (iOS SwiftLint) — the two tools cover different languages.
+      # `ktlintCheck` fails the build on any new finding; existing findings are
+      # baselined via android/.editorconfig so the gate is incremental.
+      - name: Run ktlint
+        run: ./gradlew ktlintCheck
+
       - name: Upload test reports
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7

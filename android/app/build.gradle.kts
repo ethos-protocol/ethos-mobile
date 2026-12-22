@@ -6,6 +6,8 @@ plugins {
     alias(libs.plugins.hilt)
     alias(libs.plugins.ksp)
     alias(libs.plugins.paparazzi)
+    // #949: enforce Kotlin style and catch broad-catch/!! patterns in CI.
+    alias(libs.plugins.ktlint)
     jacoco
     // #585: Emits a CycloneDX SBOM of the app's dependency graph so release APK/AAB
     // artifacts ship with a machine-readable inventory of their dependencies.
@@ -316,5 +318,30 @@ configurations.all {
         //  CVE-2026-48006/48043/48059, CVE-2026-50010/50011/50020/50560,
         //  CVE-2026-55831/55833/55851, CVE-2026-56745/56746/56817/56819-56822,
         //  CVE-2026-59898-59901/5
+    }
+}
+
+// ── #949: ktlint configuration ───────────────────────────────────────────────
+// ktlint enforces the official Kotlin coding conventions and catches patterns
+// that Android lint does not cover (e.g. !! on nullable state, broad
+// catch (e: Exception)).
+//
+// Coordination with #837 (SwiftLint / force_unwrapping):
+//   - iOS  → SwiftLint (.swiftlint.yml, force_unwrapping rule, #837/#950)
+//   - Android → ktlint (this block, #949)
+// The two tools target different languages and do not duplicate each other.
+//
+// Baseline: a .editorconfig at android/.editorconfig captures existing style
+// so only *new* findings fail the build.  Run `./gradlew ktlintFormat` to
+// auto-fix most issues locally.
+configure<org.jlleitschuh.gradle.ktlint.KtlintExtension> {
+    version.set("1.5.0")
+    android.set(true)
+    // Treat every rule violation as an error so CI fails on new findings.
+    ignoreFailures.set(false)
+    // Exclude generated sources (Build Config, Hilt factories, Room DAOs).
+    filter {
+        exclude("**/build/**")
+        exclude("**/generated/**")
     }
 }

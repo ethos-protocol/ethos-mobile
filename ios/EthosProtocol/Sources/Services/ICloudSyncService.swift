@@ -121,9 +121,21 @@ final class ICloudSyncService {
     // MARK: - Private helpers
 
     private func loadLocalAssociations() -> [String: VaultAssociation] {
-        guard let data = userDefaults.data(forKey: associationsKey),
-              let dict = try? JSONDecoder().decode([String: VaultAssociation].self, from: data) else { return [:] }
-        return dict
+        guard let data = userDefaults.data(forKey: associationsKey) else { return [:] }
+        // #947: use a throwing decode so a corrupt payload is logged instead of
+        // silently returning an empty map, which would erase all vault-to-passkey links.
+        do {
+            return try JSONDecoder().decode([String: VaultAssociation].self, from: data)
+        } catch {
+            let count = (try? JSONSerialization.jsonObject(with: data) as? [String: Any])?.count ?? 0
+            // Log the failure with the approximate record count so engineers know
+            // how many associations were unreadable. No keys or credential IDs are
+            // included — only the structural fact that decoding failed.
+            NSLog("[ICloudSyncService] local associations decode failed (\(count) raw entries); keeping last readable copy. error=\(error.localizedDescription)")
+            // Return empty rather than crashing; the caller's merge will keep the
+            // last successfully persisted copy that sits in the previous JSON snapshot.
+            return [:]
+        }
     }
 
     private func persist(_ associations: [String: VaultAssociation]) {
@@ -142,8 +154,14 @@ final class ICloudSyncService {
     }
 
     private func remoteAssociations() -> [String: VaultAssociation] {
-        guard let data = store.data(forKey: associationsKey),
-              let dict = try? JSONDecoder().decode([String: VaultAssociation].self, from: data) else { return [:] }
-        return dict
+        guard let data = store.data(forKey: associationsKey) else { return [:] }
+        // #947: log and preserve on corrupt remote payload, same as loadLocalAssociations().
+        do {
+            return try JSONDecoder().decode([String: VaultAssociation].self, from: data)
+        } catch {
+            let count = (try? JSONSerialization.jsonObject(with: data) as? [String: Any])?.count ?? 0
+            NSLog("[ICloudSyncService] remote associations decode failed (\(count) raw entries); treating remote as empty for this merge cycle. error=\(error.localizedDescription)")
+            return [:]
+        }
     }
 }

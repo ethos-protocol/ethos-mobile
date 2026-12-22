@@ -34,6 +34,10 @@ local.properties
 **/__snapshots__/
 *.snap
 
+# ── Android ktlint generated files (#949) ─────────────────────────────────────
+# ktlint writes a Gradle-managed report; never commit auto-generated reports.
+**/ktlint/**
+
 # ── iOS / Xcode build artefacts (see also ios/EthosProtocol/.gitignore) ───────
 ios/EthosProtocol/Xcode/
 DerivedData/
@@ -72,14 +76,9 @@ xcuserdata/
 *.rej
 *.patch
 *.diff
-*.orig
-*.rej
-*.patch
-*.diff
 .codex/
 .cursor/
 .aider*
-*.log
 
 # ── Secrets / credentials (never commit) ─────────────────────────────────────
 google-services.json
@@ -94,7 +93,6 @@ GoogleService-Info.plist
 .env.local
 secrets.properties
 
-
 # ── Node / JS ─────────────────────────────────────────────────────────────────
 node_modules/
 
@@ -103,4 +101,3 @@ node_modules/
 
 # ── Jest / snapshot tests ─────────────────────────────────────────────────────
 *.snap
-

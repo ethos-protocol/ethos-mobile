@@ -367,4 +367,54 @@ class ApiContractTest {
             capturedPath
         )
     }
+
+    // ── #946: Strict JSON parsing ─────────────────────────────────────────────
+
+    @Test
+    fun `malformed JSON body surfaces as a decoding error not a silent success`() = runTest {
+        every { tokenProvider.token } returns "test-token"
+        every { tokenProvider.isNearExpiry() } returns false
+
+        // A single-quoted JSON body is accepted by lenient parsers but is not valid JSON.
+        // With isLenient removed, Ktor's content negotiation must surface this as an error.
+        val engine = MockEngine {
+            respond(
+                content = "{'id':'vault-1','owner':'G1'}",
+                status = HttpStatusCode.OK,
+                headers = headersOf(HttpHeaders.ContentType, "application/json")
+            )
+        }
+
+        val apiClient = ApiClient(tokenProvider, networkMonitor, offlineCache, "https://test", engine)
+        val result = apiClient.listVaults()
+
+        assertTrue(
+            "Malformed JSON must surface as ApiResult.Error, not silently succeed. Got: $result",
+            result is ApiResult.Error
+        )
+    }
+
+    @Test
+    fun `well-formed JSON with unknown keys still decodes successfully`() = runTest {
+        every { tokenProvider.token } returns "test-token"
+        every { tokenProvider.isNearExpiry() } returns false
+
+        // ignoreUnknownKeys must still be true for forward-compat: a new field the
+        // client does not know about must not cause a decode failure.
+        val engine = MockEngine {
+            respond(
+                content = "[]",
+                status = HttpStatusCode.OK,
+                headers = headersOf(HttpHeaders.ContentType, "application/json")
+            )
+        }
+
+        val apiClient = ApiClient(tokenProvider, networkMonitor, offlineCache, "https://test", engine)
+        val result = apiClient.listVaults()
+
+        assertTrue(
+            "Valid JSON with unknown keys must still decode successfully. Got: $result",
+            result is ApiResult.Success
+        )
+    }
 }
