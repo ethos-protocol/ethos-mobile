@@ -8,7 +8,7 @@ import VisionKit
 struct VaultQRScannerView: View {
     @EnvironmentObject var vaultStore: VaultStore
     @Environment(\.dismiss) var dismiss
-    @State private var errorMessage: String?
+    @State var errorMessage: String?
 
     var body: some View {
         NavigationStack {
@@ -40,7 +40,7 @@ struct VaultQRScannerView: View {
         }
     }
 
-    private func handleScannedPayload(_ payload: String) {
+    func handleScannedPayload(_ payload: String) {
         guard let url = URL(string: payload),
               let link = UniversalLinkRouter.shared.parse(url: url) else {
             errorMessage = "This QR code isn't a recognized vault sharing link."
